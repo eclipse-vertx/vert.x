@@ -39,12 +39,25 @@ public final class VertxHandler<C extends VertxConnection> extends ChannelDuplex
     this.connectionFactory = connectionFactory;
   }
 
+  /**
+   * Only {@link UnpooledByteBufAllocator} and {@link VertxByteBufAllocator} are known not to pool: buffers of any other
+   * allocator, and composite buffers, must be copied.
+   */
+  private static boolean mustCopy(ByteBuf byteBuf) {
+    ByteBufAllocator alloc = byteBuf.alloc();
+    return !(alloc instanceof UnpooledByteBufAllocator || alloc instanceof VertxByteBufAllocator)
+      || byteBuf instanceof CompositeByteBuf;
+  }
+
+  /**
+   * Copies {@code byteBuf} unless it is a non composite buffer allocated by {@link UnpooledByteBufAllocator} or
+   * {@link VertxByteBufAllocator}, in which case it is returned as is. {@code byteBuf} is not released.
+   *
+   * @param byteBuf the buffer
+   * @return {@code byteBuf} or its copy
+   */
   public static ByteBuf copyBuffer(ByteBuf byteBuf) {
-    Class<?> allocClass;
-    if (byteBuf != Unpooled.EMPTY_BUFFER &&
-      ((allocClass = byteBuf.alloc().getClass()) == AdaptiveByteBufAllocator.class
-        || allocClass == PooledByteBufAllocator.class
-        || byteBuf instanceof CompositeByteBuf)) {
+    if (byteBuf != Unpooled.EMPTY_BUFFER && mustCopy(byteBuf)) {
       if (byteBuf.isReadable()) {
         ByteBuf buffer = VertxByteBufAllocator.DEFAULT.heapBuffer(byteBuf.readableBytes());
         buffer.writeBytes(byteBuf, byteBuf.readerIndex(), byteBuf.readableBytes());
@@ -57,17 +70,14 @@ public final class VertxHandler<C extends VertxConnection> extends ChannelDuplex
   }
 
   /**
-   * Pooled {@code byteBuf} are copied and released, otherwise it is returned as is.
+   * Copies and releases {@code byteBuf} unless it is a non composite buffer allocated by
+   * {@link UnpooledByteBufAllocator} or {@link VertxByteBufAllocator}, in which case it is returned as is.
    *
    * @param byteBuf the buffer
-   * @return a buffer safe
+   * @return {@code byteBuf} or its copy
    */
   public static ByteBuf safeBuffer(ByteBuf byteBuf) {
-    Class<?> allocClass;
-    if (byteBuf != Unpooled.EMPTY_BUFFER &&
-            ((allocClass = byteBuf.alloc().getClass()) == AdaptiveByteBufAllocator.class
-          || allocClass == PooledByteBufAllocator.class
-          || byteBuf instanceof CompositeByteBuf)) {
+    if (byteBuf != Unpooled.EMPTY_BUFFER && mustCopy(byteBuf)) {
       try {
         if (byteBuf.isReadable()) {
           ByteBuf buffer = VertxByteBufAllocator.DEFAULT.heapBuffer(byteBuf.readableBytes());
