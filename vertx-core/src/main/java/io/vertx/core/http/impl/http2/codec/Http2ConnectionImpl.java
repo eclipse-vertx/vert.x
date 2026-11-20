@@ -463,10 +463,14 @@ abstract class Http2ConnectionImpl extends ConnectionBase implements Http2FrameL
   @Override
   public void consumeCredits(int streamId, int amountOfBytes) {
     io.netty.handler.codec.http2.Http2Stream s = handler.connection().stream(streamId);
-    if (s != null && s.state().remoteSideOpen()) {
-      // Handle the HTTP upgrade case
-      // buffers are received by HTTP/1 and not accounted by HTTP/2
-      this.handler.consume(s, amountOfBytes);
+    if (s != null) {
+      if (s.state().remoteSideOpen()) {
+        this.handler.consume(s, amountOfBytes);
+      } else if (streamId == 1 && handler.upgraded) {
+        // Handle the HTTP upgrade case
+        // buffers are received by HTTP/1 and not accounted by HTTP/2
+        this.handler.consumeUpgradeBody();
+      }
     }
   }
 
