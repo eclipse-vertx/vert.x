@@ -68,9 +68,11 @@ abstract class VertxHttp2Stream<C extends Http2ConnectionBase> {
         int len = data.length();
         conn.getContext().emit(null, v -> {
           if (stream.state().remoteSideOpen()) {
+            conn.consumeCredits(this.stream, len);
+          } else if (stream.id() == 1 && conn.handler.upgraded) {
             // Handle the HTTP upgrade case
             // buffers are received by HTTP/1 and not accounted by HTTP/2
-            conn.consumeCredits(this.stream, len);
+            conn.handler.consumeUpgradeBody();
           }
         });
         handleData(data);
