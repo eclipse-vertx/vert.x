@@ -190,6 +190,12 @@ public class VertxHttp2ConnectionHandler<C extends Http2ConnectionImpl> extends 
 
   @Override
   public void onStreamClosed(Http2Stream stream) {
+    if (stream.id() == 1) {
+      Http1xUpgradeToH2CHandler upgrade = chctx.pipeline().get(Http1xUpgradeToH2CHandler.class);
+      if (upgrade != null) {
+        upgrade.closed();
+      }
+    }
     connection.onStreamClosed(stream);
   }
 
@@ -270,6 +276,13 @@ public class VertxHttp2ConnectionHandler<C extends Http2ConnectionImpl> extends 
       }
     } catch (Http2Exception e) {
       onError(chctx, true, e);
+    }
+  }
+
+  void consumeUpgradeBody() {
+    Http1xUpgradeToH2CHandler upgrade = chctx.pipeline().get(Http1xUpgradeToH2CHandler.class);
+    if (upgrade != null) {
+      upgrade.resume();
     }
   }
 
