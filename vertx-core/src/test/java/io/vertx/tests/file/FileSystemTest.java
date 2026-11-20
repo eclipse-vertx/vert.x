@@ -463,6 +463,37 @@ public class FileSystemTest extends VertxTestBase2 {
   }
 
   @Test
+  public void testChmodRecursiveRemainsInDirectory() throws Exception {
+
+    Assume.assumeFalse(Utils.isWindows());
+
+    String outerFile = "outer.dat";
+    String outerDir = "outer-dir";
+    String containerDir = "container-dir";
+
+    mkDir(outerDir);
+    createFileWithJunk(outerFile, 100);
+    mkDir(containerDir);
+
+    FileSystem fs = vertx.fileSystem();
+
+    String outerFileSymLink = containerDir + pathSep + "outer.dat.link";
+    String outerDirSymLink = containerDir + pathSep + "outer-dir.link";
+    fs.symlink(testDir + pathSep + outerFileSymLink, testDir + pathSep + outerFile).await();
+    fs.symlink(testDir + pathSep + outerDirSymLink, testDir + pathSep + outerDir).await();
+
+    assertPerms(DEFAULT_FILE_PERMS, outerFile);
+    assertPerms(DEFAULT_DIR_PERMS, outerDir);
+    assertPerms(DEFAULT_DIR_PERMS, containerDir);
+
+    fs.chmodRecursive(testDir + pathSep + containerDir, "rwx------", "rwx------").await();
+
+    assertPerms(DEFAULT_FILE_PERMS, outerFile);
+    assertPerms(DEFAULT_DIR_PERMS, outerDir);
+    assertPerms("rwx------", containerDir);
+  }
+
+  @Test
   public void testChownToRootFails() throws Exception {
     Assume.assumeFalse("Running as root, chown to root will succeed", "root".equals(System.getProperty("user.name")));
     testChownFails("root");
