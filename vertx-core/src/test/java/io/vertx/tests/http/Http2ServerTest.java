@@ -61,6 +61,7 @@ import io.vertx.core.http.*;
 import io.vertx.core.internal.buffer.BufferInternal;
 import io.vertx.core.http.impl.tcp.Http1xOrH2CHandler;
 import io.vertx.core.http.impl.HttpUtils;
+import io.vertx.core.net.NetSocket;
 import io.vertx.core.impl.Utils;
 import io.vertx.core.net.HostAndPort;
 import io.vertx.core.streams.ReadStream;
@@ -3106,6 +3107,53 @@ public class Http2ServerTest extends Http2TestBase {
       req.connection().closeHandler(v -> testComplete());
     }));
     await();
+  }
+
+  @Test
+  public void testUpgradeToClearTextPausedRequest() throws Exception {
+    server.close();
+    server = vertx.createHttpServer(new HttpServerOptions(serverOptions)
+      .setHost(DEFAULT_HTTP_HOST)
+      .setPort(DEFAULT_HTTP_PORT)
+      .setUseAlpn(false)
+      .setSsl(false));
+    AtomicReference<Context> context = new AtomicReference<>();
+    Promise<HttpServerRequest> request = Promise.promise();
+    server.requestHandler(req -> {
+      req.pause();
+      context.set(Vertx.currentContext());
+      request.complete(req);
+    });
+    startServer(testAddress);
+    NetSocket so = vertx.createNetClient().connect(testAddress).await();
+    so.handler(buff -> {});
+    so.write("PUT / HTTP/1.1\r\n" +
+      "Host: " + DEFAULT_HTTP_HOST + ":" + DEFAULT_HTTP_PORT + "\r\n" +
+      "Upgrade: h2c\r\n" +
+      "Connection: Upgrade, HTTP2-Settings\r\n" +
+      "HTTP2-Settings: " + HttpUtils.encodeSettings(new io.vertx.core.http.Http2Settings()) + "\r\n" +
+      "Transfer-Encoding: chunked\r\n" +
+      "\r\n").await();
+    Buffer chunk = Buffer.buffer(Integer.toHexString(64 * 1024) + "\r\n" + TestUtils.randomAlphaString(64 * 1024) + "\r\n");
+    Future<Void> written = null;
+    for (int i = 0; i < 512; i++) {
+      written = so.write(chunk);
+    }
+    try {
+      written.await(1, TimeUnit.SECONDS);
+    } catch (Exception ignore) {
+    }
+    long buffered = 0;
+    if (request.future().isComplete()) {
+      HttpServerRequest req = request.future().result();
+      buffered = Future.<Long>future(p -> context.get().runOnContext(v1 -> {
+        AtomicLong received = new AtomicLong();
+        req.handler(buff -> received.addAndGet(buff.length()));
+        req.resume();
+        context.get().runOnContext(v2 -> p.complete(received.get()));
+      })).await();
+    }
+    Assert.assertTrue("The paused request buffered " + buffered + " bytes", buffered < 4 * 1024 * 1024);
   }
 
   @Test

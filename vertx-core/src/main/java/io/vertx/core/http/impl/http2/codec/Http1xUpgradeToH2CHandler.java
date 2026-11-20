@@ -13,8 +13,8 @@ package io.vertx.core.http.impl.http2.codec;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
 import io.netty.handler.codec.http.*;
 import io.netty.handler.codec.http2.*;
@@ -30,7 +30,7 @@ import io.vertx.core.net.impl.VertxHandler;
 import static io.netty.handler.codec.http.HttpResponseStatus.SWITCHING_PROTOCOLS;
 import static io.netty.handler.codec.http.HttpVersion.HTTP_1_1;
 
-public class Http1xUpgradeToH2CHandler extends ChannelInboundHandlerAdapter {
+public class Http1xUpgradeToH2CHandler extends ChannelDuplexHandler {
 
   private final HttpServerConnectionInitializer initializer;
   private final ContextInternal context;
@@ -40,6 +40,9 @@ public class Http1xUpgradeToH2CHandler extends ChannelInboundHandlerAdapter {
   private VertxHttp2ConnectionHandler<Http2ServerConnectionImpl> handler;
   private final boolean isCompressionSupported;
   private final boolean isDecompressionSupported;
+  private ChannelHandlerContext chctx;
+  private boolean paused;
+  private boolean closed;
 
   public Http1xUpgradeToH2CHandler(HttpServerConnectionInitializer initializer, ContextInternal context, Http2CodecServerChannelInitializer provider, SslChannelProvider sslChannelProvider, SslContextManager sslContextManager, boolean isCompressionSupported, boolean isDecompressionSupported) {
     this.initializer = initializer;
@@ -128,6 +131,9 @@ public class Http1xUpgradeToH2CHandler extends ChannelInboundHandlerAdapter {
           HttpContent content = (HttpContent) msg;
           ByteBuf buf = VertxHandler.safeBuffer(content.content());
           boolean end = msg instanceof LastHttpContent;
+          if (!end && !closed) {
+            pause();
+          }
           ctx.fireChannelRead(new DefaultHttp2DataFrame(buf, end, 0));
           if (end) {
             ChannelPipeline pipeline = ctx.pipeline();
@@ -140,6 +146,42 @@ public class Http1xUpgradeToH2CHandler extends ChannelInboundHandlerAdapter {
           super.channelRead(ctx, msg);
         }
       }
+    }
+  }
+
+  private void pause() {
+    if (!paused) {
+      paused = true;
+      chctx.channel().config().setAutoRead(false);
+    }
+  }
+
+  void resume() {
+    if (paused) {
+      paused = false;
+      chctx.channel().config().setAutoRead(true);
+    }
+  }
+
+  void closed() {
+    closed = true;
+    resume();
+  }
+
+  @Override
+  public void handlerAdded(ChannelHandlerContext ctx) {
+    chctx = ctx;
+  }
+
+  @Override
+  public void handlerRemoved(ChannelHandlerContext ctx) {
+    resume();
+  }
+
+  @Override
+  public void read(ChannelHandlerContext ctx) {
+    if (!paused) {
+      ctx.read();
     }
   }
 
