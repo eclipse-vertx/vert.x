@@ -749,7 +749,9 @@ public class FileSystemImpl implements FileSystem {
               }
 
               public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                Files.setPosixFilePermissions(file, permissions);
+                if (!attrs.isSymbolicLink()) {
+                  Files.setPosixFilePermissions(file, permissions);
+                }
                 return FileVisitResult.CONTINUE;
               }
             });
