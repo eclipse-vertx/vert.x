@@ -11,6 +11,7 @@
 package io.vertx.tests.pool;
 
 import io.vertx.core.internal.ContextInternal;
+import io.vertx.core.internal.pool.Lease;
 import io.vertx.core.internal.pool.ConnectionPool;
 import io.vertx.core.internal.pool.PoolConnector;
 import io.vertx.core.internal.pool.PoolWaiter;
@@ -22,6 +23,7 @@ import org.junit.Test;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class DefaultConnectionPoolTest extends ConnectionPoolTest {
 
@@ -29,7 +31,11 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
   public void testStaleConnectionEviction() throws Exception {
     ContextInternal context = vertx.createEventLoopContext();
     ConnectionManager mgr = new ConnectionManager();
-    ConnectionPool<Connection> pool = pool(mgr, new int[] { 2 });
+    // The checker owns the whole connection validity, the pool does not use PoolConnector#isValid
+    ConnectionPool<Connection> pool = DefaultConnectionPool.builder(mgr)
+      .withMaxSizes(new int[] { 2 })
+      .withConnectionChecker(conn -> conn.valid)
+      .build();
     Connection conn1 = new Connection();
     Connection conn2 = new Connection();
     CountDownLatch latch = new CountDownLatch(2);
@@ -66,6 +72,56 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     }));
     mgr.assertRequest().connect(conn3, 0);
     await();
+  }
+
+  @Test
+  public void testInvalidConnectionRetainedWhileBusy() throws Exception {
+    ContextInternal context = vertx.createEventLoopContext();
+    ConnectionManager mgr = new ConnectionManager();
+    ConnectionPool<Connection> pool = DefaultConnectionPool.builder(mgr)
+      .withMaxSizes(new int[] { 2 })
+      .withConnectionChecker(conn -> conn.valid)
+      .build();
+    Connection conn = new Connection();
+    AtomicReference<Lease<Connection>> leaseRef = new AtomicReference<>();
+    pool.acquire(context, 0, TestUtils.onSuccess2(leaseRef::set));
+    mgr.assertRequest().connect(conn, 0);
+    assertWaitUntil(() -> leaseRef.get() != null);
+    // A busy connection finishes its leases
+    conn.valid = false;
+    pool.refresh();
+    Assert.assertEquals(1, pool.size());
+    Assert.assertFalse(conn.closed);
+    // Once idle it is evicted
+    leaseRef.get().recycle();
+    assertWaitUntil(() -> pool.size() == 0);
+    Assert.assertTrue(conn.closed);
+    mgr.assertNoRequest();
+  }
+
+  @Test
+  public void testConnectionRotation() throws Exception {
+    ContextInternal context = vertx.createEventLoopContext();
+    ConnectionManager mgr = new ConnectionManager();
+    ConnectionPool<Connection> pool = DefaultConnectionPool.builder(mgr)
+      .withMaxSizes(new int[] { 2 })
+      .withMinSizes(new int[] { 1 })
+      .withContextSupplier(() -> context)
+      .withConnectRetryDelay(Duration.ofSeconds(10))
+      .withConnectionChecker(conn -> conn.valid)
+      .build();
+    pool.refresh();
+    Connection conn1 = new Connection();
+    mgr.assertRequest().connect(conn1, 0);
+    assertWaitUntil(() -> pool.size() == 1);
+    // Evicting the invalid connection refills the floor in the same round: rotation
+    conn1.valid = false;
+    pool.refresh();
+    Connection conn2 = new Connection();
+    mgr.assertRequest().connect(conn2, 0);
+    Assert.assertTrue(conn1.closed);
+    assertWaitUntil(() -> pool.size() == 1);
+    mgr.assertNoRequest();
   }
 
   @Test

@@ -25,8 +25,8 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * <p> The pool is a state machine that maintains a queue of waiters and a list of connections.
@@ -219,6 +219,12 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
   // against a single timestamp, assuming tasks execute quickly
   private long roundNanos;
 
+  // The connection checker owns the whole connection validity, transport validity and
+  // expiration policy, the pool does not use PoolConnector#isValid: an idle connection that
+  // does not pass the check is evicted and closed at the beginning of the execution round,
+  // before any demand is served
+  private final Predicate<C> connectionChecker;
+
   // The minimum capacity, computed from the minimum sizes: missing connections are created at
   // the end of each execution round with the supplied connection properties, paced by the
   // reconnection strategy
@@ -234,7 +240,7 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
   }
 
   public static <C> DefaultConnectionPool<C> pool(PoolConnector<C> connector, int[] maxSizes, int maxWaiters) {
-    return new DefaultConnectionPool<>(connector, maxSizes, maxWaiters, null, null, 0, null);
+    return new DefaultConnectionPool<>(connector, maxSizes, maxWaiters, null, null, null, 0, null);
   }
 
   public static <C> Builder<C> builder(PoolConnector<C> connector) {
@@ -248,6 +254,7 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
     private int maxWaiters = -1;
     private Duration connectRetryDelay;
     private int[] minSizes;
+    private Predicate<C> connectionChecker;
     private int defaultKind;
     private Supplier<ContextInternal> contextSupplier;
 
@@ -270,6 +277,11 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
       return this;
     }
 
+    public Builder<C> withConnectionChecker(Predicate<C> connectionChecker) {
+      this.connectionChecker = connectionChecker;
+      return this;
+    }
+
     public Builder<C> withMinSizes(int[] minSizes) {
       this.minSizes = minSizes;
       return this;
@@ -286,16 +298,17 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
     }
 
     public DefaultConnectionPool<C> build() {
-      return new DefaultConnectionPool<>(connector, Objects.requireNonNull(maxSizes), maxWaiters, connectRetryDelay, minSizes, defaultKind, contextSupplier);
+      return new DefaultConnectionPool<>(connector, Objects.requireNonNull(maxSizes), maxWaiters, connectRetryDelay, connectionChecker, minSizes, defaultKind, contextSupplier);
     }
   }
 
   DefaultConnectionPool(PoolConnector<C> connector, int[] maxSizes) {
-    this(connector, maxSizes, -1, null, null, 0, null);
+    this(connector, maxSizes, -1, null, null, null, 0, null);
   }
 
   DefaultConnectionPool(PoolConnector<C> connector, int[] maxSizes, int maxWaiters, Duration connectRetryDelay,
-                        int[] minSizes, int defaultKind, Supplier<ContextInternal> contextSupplier) {
+                        Predicate<C> connectionChecker, int[] minSizes, int defaultKind,
+                        Supplier<ContextInternal> contextSupplier) {
 
     int[] capacities = new int[maxSizes.length];
     int maxCapacity = 1;
@@ -351,6 +364,7 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
     this.tasks = new TaskList();
     this.admitted = new ArrayDeque<>();
     this.retryDelayNanos = connectRetryDelay == null ? 0L : connectRetryDelay.toNanos();
+    this.connectionChecker = connectionChecker == null ? c -> true : connectionChecker;
     this.minCapacity = minCapacity;
     this.defaultKind = defaultKind;
     this.contextSupplier = contextSupplier;
@@ -443,7 +457,7 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
       }
       for (int i = size - 1;i >= 0;i--) {
         Slot<C> slot = slots[i];
-        if (slot.connection != null && slot.usage == 0 && !connector.isValid(slot.connection)) {
+        if (slot.connection != null && slot.usage == 0 && !connectionChecker.test(slot.connection)) {
           C connection = slot.connection;
           removeSlot(slot);
           Task task = new Task() {
