@@ -319,11 +319,38 @@ public class TaskQueue {
     @Override
     public boolean await(long timeout, TimeUnit unit) throws InterruptedException {
       try {
-        return super.await(timeout, unit);
+        if (super.await(timeout, unit)) {
+          return true;
+        }
       } catch (InterruptedException e) {
         interrupted();
         throw e;
       }
+      if (!restoreAfterTimeout()) {
+        super.await();
+        return true;
+      }
+      super.await();
+      return false;
+    }
+
+    private boolean restoreAfterTimeout() {
+      synchronized (tasks) {
+        if (status != ST_SUSPENDED || !continuations.remove(this)) {
+          return false;
+        }
+        status = ST_DONE;
+        latch = this::countDown;
+        if (currentExecutor != null) {
+          tasks.addFirst(this);
+          return true;
+        }
+        currentExecutor = executor;
+        currentThread = thread;
+        currentTask = task;
+      }
+      countDown();
+      return true;
     }
 
     private void interrupted() {

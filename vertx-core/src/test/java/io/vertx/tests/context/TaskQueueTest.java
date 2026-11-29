@@ -178,6 +178,28 @@ public class TaskQueueTest extends AsyncTestBase {
     await();
   }
 
+  @Test
+  public void testAwaitTimeoutReleasesQueue() throws Exception {
+    AtomicReference<WorkerExecutor.Execution> execution = new AtomicReference<>();
+    CountDownLatch handlerDone = new CountDownLatch(1);
+    taskQueue.execute(() -> {
+      WorkerExecutor.Execution current = taskQueue.current();
+      execution.set(current);
+      CountDownLatch suspended = current.trySuspend();
+      try {
+        assertFalse(suspended.await(0, TimeUnit.NANOSECONDS));
+      } catch (InterruptedException e) {
+        fail(e);
+      }
+      handlerDone.countDown();
+    }, executor);
+    awaitLatch(handlerDone);
+    assertWaitUntil(taskQueue::isEmpty);
+    assertFalse(execution.get().resume());
+    taskQueue.execute(this::testComplete, executor);
+    await();
+  }
+
   // Need to do unschedule when nested test!
 
   @Test
