@@ -265,6 +265,19 @@ public class TaskQueue {
 
     @Override
     public boolean resume(Runnable callback) {
+      return tryTerminate(callback);
+    }
+
+    /**
+     * Try to transition the continuation to the done state, making the suspended thread the
+     * queue owner again: immediately when the queue is idle, otherwise by scheduling the
+     * hand-off at the head of the queue, signalled by the continuation latch after the
+     * ownership transfer.
+     *
+     * @param callback executed on the hand-off, before the latch is signalled
+     * @return whether this call performed the transition
+     */
+    private boolean tryTerminate(Runnable callback) {
       synchronized (tasks) {
         if (closed) {
           return false;
@@ -308,31 +321,65 @@ public class TaskQueue {
 
     @Override
     public void await() throws InterruptedException {
+      boolean resumed = false;
       try {
         super.await();
-      } catch (InterruptedException e) {
-        interrupted();
-        throw e;
+        resumed = true;
+      } finally {
+        if (!resumed) {
+          cleanup();
+        }
       }
     }
 
     @Override
     public boolean await(long timeout, TimeUnit unit) throws InterruptedException {
+      boolean resumed = false;
       try {
-        return super.await(timeout, unit);
-      } catch (InterruptedException e) {
-        interrupted();
-        throw e;
-      }
-    }
-
-    private void interrupted() {
-      synchronized (tasks) {
-        if (status == ST_SUSPENDED) {
-          continuations.remove(this);
-          status = ST_DONE;
+        resumed = super.await(timeout, unit);
+      } finally {
+        if (!resumed) {
+          resumed = cleanup();
         }
       }
+      return resumed;
+    }
+
+    /**
+     * Resume the continuation on behalf of the awaiting thread, which leaves the wait owning
+     * the queue, parking until the hand-off when the queue is busy. An interrupt during that
+     * wait is preserved as the thread interrupt status.
+     *
+     * @return whether a concurrent resume won the transition before this thread could
+     */
+    private boolean cleanup() {
+      boolean resumed = !tryTerminate(() -> {});
+      if (resumed) {
+        synchronized (tasks) {
+          if (closed) {
+            return false;
+          }
+        }
+      }
+      boolean interrupted = false;
+      for (;;) {
+        try {
+          // Wait for the ownership hand-off
+          super.await();
+          break;
+        } catch (InterruptedException e) {
+          interrupted = true;
+          synchronized (tasks) {
+            if (closed) {
+              break;
+            }
+          }
+        }
+      }
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      return resumed;
     }
 
     @Override
