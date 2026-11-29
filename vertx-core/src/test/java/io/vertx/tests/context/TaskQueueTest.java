@@ -182,17 +182,29 @@ public class TaskQueueTest extends AsyncTestBase {
   public void testAwaitTimeoutReleasesQueue() throws Exception {
     AtomicReference<WorkerExecutor.Execution> execution = new AtomicReference<>();
     CountDownLatch handlerDone = new CountDownLatch(1);
+    // Run the suspend hand-off inline so the runner clears currentExecutor
+    // before the zero timeout. A fresh thread loses that race and never
+    // takes the idle restore path.
+    Executor inlineOnTaskThread = command -> {
+      if (Thread.currentThread().getName().startsWith("vert.x-")) {
+        command.run();
+      } else {
+        executor.execute(command);
+      }
+    };
     taskQueue.execute(() -> {
       WorkerExecutor.Execution current = taskQueue.current();
       execution.set(current);
       CountDownLatch suspended = current.trySuspend();
+      assertTrue(taskQueue.isEmpty());
       try {
         assertFalse(suspended.await(0, TimeUnit.NANOSECONDS));
       } catch (InterruptedException e) {
         fail(e);
       }
+      assertFalse(taskQueue.isEmpty());
       handlerDone.countDown();
-    }, executor);
+    }, inlineOnTaskThread);
     awaitLatch(handlerDone);
     assertWaitUntil(taskQueue::isEmpty);
     assertFalse(execution.get().resume());
