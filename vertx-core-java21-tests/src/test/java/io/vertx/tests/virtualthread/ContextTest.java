@@ -107,6 +107,50 @@ public class ContextTest extends VertxTestBase {
   }
 
   @Test
+  public void testAwaitTimeoutThenLateCompletion() throws Exception {
+    ContextInternal context = vertx.createVirtualThreadContext();
+    Promise<Object> promise = Promise.promise();
+    CountDownLatch timedOut = new CountDownLatch(1);
+    context.runOnContext(v -> {
+      try {
+        promise.future().await(10, TimeUnit.MILLISECONDS);
+        fail();
+      } catch (TimeoutException e) {
+        timedOut.countDown();
+      }
+    });
+    awaitLatch(timedOut);
+    Thread.sleep(100); // let the awaiting task return so the context queue is idle
+    promise.complete(new Object());
+    context.runOnContext(v -> testComplete());
+    await();
+  }
+
+  @Test
+  public void testAwaitAfterAwaitTimeout() {
+    Object result = new Object();
+    vertx.createVirtualThreadContext().runOnContext(v -> {
+      try {
+        Promise.promise().future().await(10, TimeUnit.MILLISECONDS);
+        fail();
+      } catch (TimeoutException expected) {
+      }
+      ContextInternal context = vertx.getOrCreateContext();
+      PromiseInternal<Object> promise = context.promise();
+      new Thread(() -> {
+        try {
+          Thread.sleep(100);
+        } catch (InterruptedException ignore) {
+        }
+        promise.complete(result);
+      }).start();
+      assertSame(result, promise.future().await());
+      testComplete();
+    });
+    await();
+  }
+
+  @Test
   public void testAwaitCompoundFuture() {
     Object result = new Object();
     vertx.createVirtualThreadContext().runOnContext(v -> {

@@ -153,6 +153,287 @@ public class TaskQueueTest extends AsyncTestBase {
   }
 
   @Test
+  public void testResumeAfterTimedOutAwait() {
+    AtomicReference<WorkerExecutor.Execution> ref = new AtomicReference<>();
+    taskQueue.execute(() -> {
+      WorkerExecutor.Execution execution = taskQueue.current();
+      CountDownLatch suspend = execution.trySuspend();
+      try {
+        assertFalse(suspend.await(10, TimeUnit.MILLISECONDS));
+      } catch (InterruptedException e) {
+        fail(e);
+      }
+      ref.set(execution);
+    }, executor);
+    waitUntil(() -> ref.get() != null && taskQueue.isEmpty());
+    assertFalse(ref.get().resume());
+    taskQueue.execute(this::testComplete, executor);
+    await();
+  }
+
+  @Test
+  public void testResumeAfterTimedOutAwaitWhenBusy() throws Exception {
+    AtomicReference<WorkerExecutor.Execution> ref = new AtomicReference<>();
+    taskQueue.execute(() -> {
+      WorkerExecutor.Execution execution = taskQueue.current();
+      CountDownLatch suspend = execution.trySuspend();
+      try {
+        assertFalse(suspend.await(10, TimeUnit.MILLISECONDS));
+      } catch (InterruptedException e) {
+        fail(e);
+      }
+      ref.set(execution);
+    }, executor);
+    waitUntil(() -> ref.get() != null && taskQueue.isEmpty());
+    CountDownLatch running = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    taskQueue.execute(() -> {
+      running.countDown();
+      try {
+        release.await();
+      } catch (InterruptedException e) {
+        fail(e);
+      }
+    }, executor);
+    awaitLatch(running);
+    assertFalse(ref.get().resume());
+    release.countDown();
+    taskQueue.execute(this::testComplete, executor);
+    await();
+  }
+
+  @Test
+  public void testSuspendAfterTimedOutAwait() throws Exception {
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    CountDownLatch done = new CountDownLatch(1);
+    taskQueue.execute(() -> {
+      try {
+        WorkerExecutor.Execution execution = taskQueue.current();
+        CountDownLatch suspend = execution.trySuspend();
+        assertFalse(suspend.await(10, TimeUnit.MILLISECONDS));
+        WorkerExecutor.Execution second = taskQueue.current();
+        new Thread(() -> {
+          try {
+            Thread.sleep(100);
+          } catch (InterruptedException ignore) {
+          }
+          second.resume();
+        }).start();
+        suspendAndAwaitResume(second.trySuspend());
+      } catch (Throwable t) {
+        failure.set(t);
+      } finally {
+        done.countDown();
+      }
+    }, executor);
+    awaitLatch(done);
+    if (failure.get() != null) {
+      throw new AssertionError(failure.get());
+    }
+  }
+
+  @Test
+  public void testSuspendAfterInterruptedAwait() throws Exception {
+    disableThreadChecks();
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    AtomicReference<Thread> thread = new AtomicReference<>();
+    CountDownLatch done = new CountDownLatch(1);
+    taskQueue.execute(() -> {
+      try {
+        WorkerExecutor.Execution execution = taskQueue.current();
+        thread.set(Thread.currentThread());
+        CountDownLatch suspend = execution.trySuspend();
+        try {
+          suspend.await();
+          failure.set(new AssertionError("Expected interrupt"));
+          return;
+        } catch (InterruptedException expected) {
+        }
+        WorkerExecutor.Execution second = taskQueue.current();
+        new Thread(() -> {
+          try {
+            Thread.sleep(100);
+          } catch (InterruptedException ignore) {
+          }
+          second.resume();
+        }).start();
+        suspendAndAwaitResume(second.trySuspend());
+      } catch (Throwable t) {
+        failure.set(t);
+      } finally {
+        done.countDown();
+      }
+    }, executor);
+    waitUntil(() -> thread.get() != null && thread.get().getState() == Thread.State.WAITING);
+    thread.get().interrupt();
+    awaitLatch(done);
+    if (failure.get() != null) {
+      throw new AssertionError(failure.get());
+    }
+  }
+
+  @Test
+  public void testTimedOutAwaitRacingResume() throws Exception {
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    AtomicReference<WorkerExecutor.Execution> ref = new AtomicReference<>();
+    CountDownLatch suspended = new CountDownLatch(1);
+    CountDownLatch proceed = new CountDownLatch(1);
+    CountDownLatch inCallback = new CountDownLatch(1);
+    CountDownLatch finishCallback = new CountDownLatch(1);
+    CountDownLatch done = new CountDownLatch(1);
+    taskQueue.execute(() -> {
+      try {
+        WorkerExecutor.Execution execution = taskQueue.current();
+        ref.set(execution);
+        CountDownLatch suspend = execution.trySuspend();
+        suspended.countDown();
+        proceed.await();
+        // The resume transition already happened, its hand-off is pending: completion, not timeout
+        Assert.assertTrue(suspend.await(0, TimeUnit.NANOSECONDS));
+        taskQueue.current();
+      } catch (Throwable t) {
+        failure.set(t);
+      } finally {
+        done.countDown();
+      }
+    }, executor);
+    awaitLatch(suspended);
+    waitUntil(taskQueue::isEmpty);
+    Thread resumer = new Thread(() -> {
+      ref.get().resume(() -> {
+        inCallback.countDown();
+        try {
+          finishCallback.await();
+        } catch (InterruptedException ignore) {
+        }
+      });
+    });
+    resumer.start();
+    awaitLatch(inCallback);
+    proceed.countDown();
+    Thread.sleep(200); // let the zero-timeout await lose the race before the hand-off completes
+    finishCallback.countDown();
+    awaitLatch(done);
+    resumer.join();
+    if (failure.get() != null) {
+      throw new AssertionError(failure.get());
+    }
+  }
+
+  @Test
+  public void testTimedOutAwaitWhenBusyWaitsForReadmission() throws Exception {
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    CountDownLatch suspended = new CountDownLatch(1);
+    CountDownLatch running = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch done = new CountDownLatch(1);
+    taskQueue.execute(() -> {
+      try {
+        WorkerExecutor.Execution execution = taskQueue.current();
+        CountDownLatch suspend = execution.trySuspend();
+        suspended.countDown();
+        Assert.assertFalse(suspend.await(100, TimeUnit.MILLISECONDS));
+        taskQueue.current();
+      } catch (Throwable t) {
+        failure.set(t);
+      } finally {
+        done.countDown();
+      }
+    }, executor);
+    awaitLatch(suspended);
+    taskQueue.execute(() -> {
+      running.countDown();
+      try {
+        release.await();
+      } catch (InterruptedException e) {
+        failure.set(e);
+      }
+    }, executor);
+    awaitLatch(running);
+    Thread.sleep(300); // the timeout fired while the queue was busy
+    Assert.assertEquals(1, done.getCount()); // still parked waiting for re-admission
+    release.countDown();
+    awaitLatch(done);
+    if (failure.get() != null) {
+      throw new AssertionError(failure.get());
+    }
+  }
+
+  @Test
+  public void testInterruptDuringReadmission() throws Exception {
+    disableThreadChecks();
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    AtomicReference<Thread> thread = new AtomicReference<>();
+    CountDownLatch suspended = new CountDownLatch(1);
+    CountDownLatch running = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch done = new CountDownLatch(1);
+    taskQueue.execute(() -> {
+      try {
+        WorkerExecutor.Execution execution = taskQueue.current();
+        thread.set(Thread.currentThread());
+        CountDownLatch suspend = execution.trySuspend();
+        suspended.countDown();
+        Assert.assertFalse(suspend.await(100, TimeUnit.MILLISECONDS));
+        // The interrupt arrived during re-admission and is preserved as the interrupt status
+        Assert.assertTrue(Thread.interrupted());
+        taskQueue.current();
+      } catch (Throwable t) {
+        failure.set(t);
+      } finally {
+        done.countDown();
+      }
+    }, executor);
+    awaitLatch(suspended);
+    taskQueue.execute(() -> {
+      running.countDown();
+      try {
+        release.await();
+      } catch (InterruptedException e) {
+        failure.set(e);
+      }
+    }, executor);
+    awaitLatch(running);
+    Thread.sleep(300); // the timeout fired, the thread parks for re-admission
+    thread.get().interrupt();
+    Thread.sleep(100);
+    Assert.assertEquals(1, done.getCount()); // the re-admission wait is uninterruptible
+    release.countDown();
+    awaitLatch(done);
+    if (failure.get() != null) {
+      throw new AssertionError(failure.get());
+    }
+  }
+
+  @Test
+  public void testTimedOutAwaitAfterClose() throws Exception {
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    AtomicReference<Boolean> res = new AtomicReference<>();
+    CountDownLatch suspended = new CountDownLatch(1);
+    CountDownLatch done = new CountDownLatch(1);
+    taskQueue.execute(() -> {
+      try {
+        CountDownLatch suspend = taskQueue.current().trySuspend();
+        suspended.countDown();
+        res.set(suspend.await(300, TimeUnit.MILLISECONDS));
+      } catch (Throwable t) {
+        failure.set(t);
+      } finally {
+        done.countDown();
+      }
+    }, executor);
+    awaitLatch(suspended);
+    waitUntil(taskQueue::isEmpty);
+    TaskQueue.CloseResult result = taskQueue.close();
+    Assert.assertEquals(1, result.suspendedThreads().size());
+    awaitLatch(done); // the timed out thread exits, no ownership to restore on a closed queue
+    Assert.assertEquals(Boolean.FALSE, res.get());
+    if (failure.get() != null) {
+      throw new AssertionError(failure.get());
+    }
+  }
+
+  @Test
   public void testInterruptSuspended() {
     disableThreadChecks();
     taskQueue.execute(() -> {
