@@ -19,6 +19,7 @@ import io.netty.channel.socket.DatagramChannel;
 import io.netty.channel.socket.nio.NioDatagramChannel;
 import io.netty.handler.codec.dns.*;
 import io.netty.handler.codec.dns.DnsRecord;
+import io.netty.util.ReferenceCountUtil;
 import io.netty.util.internal.PlatformDependent;
 import io.vertx.core.Vertx;
 import io.vertx.core.internal.VertxInternal;
@@ -105,7 +106,7 @@ public class MockDnsServer {
               protected void channelRead0(ChannelHandlerContext ctx, DatagramDnsQuery msg) throws UnknownHostException {
                 DnsRecord dnsRecord = msg.recordAt(DnsSection.QUESTION);
                 synchronized (MockDnsServer.this) {
-                  currentMessage.add(msg);
+                  currentMessage.add(msg.retain());
                 }
                 DnsResponse response = new DatagramDnsResponse(msg.recipient(), msg.sender(), msg.id(), DnsOpCode.QUERY);
                 response.addRecord(DnsSection.QUESTION, dnsRecord);
@@ -167,6 +168,10 @@ public class MockDnsServer {
         }
       }
     }
+    DnsMessage msg;
+    while ((msg = pollMessage()) != null) {
+      ReferenceCountUtil.release(msg);
+    }
     return failures;
   }
 
@@ -199,7 +204,7 @@ public class MockDnsServer {
   }
 
   public static DnsRecord ns(String domainName, int ttl, String ns) {
-    return new DefaultDnsRawRecord(ns, DnsRecordType.NS, ttl, encodeName(domainName));
+    return new DefaultDnsRawRecord(domainName, DnsRecordType.NS, ttl, encodeName(ns));
   }
 
   public static DnsRecord ptr(String domainName, int ttl, String reverseName) {
@@ -211,7 +216,7 @@ public class MockDnsServer {
   }
 
   public static DnsRecord cname(String domainName, int ttl, String cname) {
-    return new DefaultDnsRawRecord(cname, DnsRecordType.CNAME, ttl, encodeName(domainName));
+    return new DefaultDnsRawRecord(domainName, DnsRecordType.CNAME, ttl, encodeName(cname));
   }
 
   public static DnsRecord dname(String domainName, int ttl, String dname) {
@@ -289,7 +294,7 @@ public class MockDnsServer {
   }
 
   public MockDnsServer testResolveNS(final String ns) {
-    return store(questionRecord -> Collections.singleton(ns(ns, 100, "vertx.io")));
+    return store(questionRecord -> Collections.singleton(ns("vertx.io", 100, ns)));
   }
 
   public MockDnsServer testResolvePTR(final String ptr) {
@@ -316,7 +321,7 @@ public class MockDnsServer {
   }
 
   public MockDnsServer testResolveCNAME(final String cname) {
-    return store(questionRecord -> Collections.singleton(cname(cname, 100, "vertx.io")));
+    return store(questionRecord -> Collections.singleton(cname("vertx.io", 100, cname)));
   }
 
   public MockDnsServer testLookup4CNAME(final String cname, final String ip) {
@@ -324,7 +329,7 @@ public class MockDnsServer {
       // use LinkedHashSet since the order of the result records has to be preserved to make sure the unit test fails
       Set<DnsRecord> set = new LinkedHashSet<>();
       set.add(cname("vertx.io", 100, cname));
-      set.add(a("vertx.io", 100, ip));
+      set.add(a(cname, 100, ip));
       return set;
     });
   }
