@@ -200,6 +200,12 @@
       <version>1.5.7-7</version>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <groupId>dnsjava</groupId>
+      <artifactId>dnsjava</artifactId>
+      <version>3.6.3</version>
+      <scope>test</scope>
+    </dependency>
 
     <!-- Scope test to declare soft dependency related to maven-compiler-plugin usage -->
     <dependency>

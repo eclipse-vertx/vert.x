@@ -41,6 +41,7 @@ open module io.vertx.core.tests {
   requires static io.netty.tcnative.classes.openssl;
   requires jdk.management;
   requires static com.aayushatharva.brotli4j;
+  requires static org.dnsjava;
 
   provides VerticleFactory with ClasspathVerticleFactory, io.vertx.tests.vertx.AccessEventBusFromInitVerticleFactory;
 
