@@ -68,5 +68,14 @@ public interface PoolConnector<C> {
      */
     void onConcurrencyChange(long concurrency);
 
+    /**
+     * Signals the connection kind changed to the {@code kind} value, e.g. after a clear-text
+     * upgrade resolution: the pool adjusts the connection capacity accordingly.
+     *
+     * @param kind the connection kind, an index in the max size array the pool is constructed with
+     */
+    default void onKindChange(int kind) {
+    }
+
   }
 }

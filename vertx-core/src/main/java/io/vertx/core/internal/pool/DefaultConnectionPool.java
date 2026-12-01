@@ -140,6 +140,11 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
     }
 
     @Override
+    public void onKindChange(int kind) {
+      pool.setKind(this, kind);
+    }
+
+    @Override
     public void onConcurrencyChange(long concurrency) {
       pool.setConcurrency(this, concurrency);
     }
@@ -710,6 +715,30 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
     }
   }
 
+  private static class KindChange<C> implements Executor.Action<DefaultConnectionPool<C>> {
+
+    private final Slot<C> slot;
+    private final int kind;
+
+    private KindChange(Slot<C> slot, int kind) {
+      this.slot = slot;
+      this.kind = kind;
+    }
+
+    @Override
+    public Task execute(DefaultConnectionPool<C> pool) {
+      if (slot.connection != null) {
+        int capacity = pool.capacityFactors[kind];
+        pool.capacity += capacity - slot.capacity;
+        slot.capacity = capacity;
+      }
+      if (pool.closed) {
+        return null;
+      }
+      return pool.progress();
+    }
+  }
+
   private static class ConnectFailed<C> implements Executor.Action<DefaultConnectionPool<C>> {
 
     private final Slot<C> removed;
@@ -779,6 +808,10 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
       }
       return null;
     }
+  }
+
+  private void setKind(Slot<C> slot, int kind) {
+    execute(new KindChange<>(slot, kind));
   }
 
   private void setConcurrency(Slot<C> slot, long concurrency) {

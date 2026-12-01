@@ -194,6 +194,33 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
   }
 
   @Test
+  public void testKindChange() {
+    ContextInternal context = vertx.createEventLoopContext();
+    ConnectionManager mgr = new ConnectionManager();
+    ConnectionPool<Connection> pool = pool(mgr, new int[] { 5, 1 });
+    Connection conn1 = new Connection();
+    AtomicBoolean served = new AtomicBoolean();
+    pool.acquire(context, 1, TestUtils.onSuccess2(lease -> {
+      served.set(true);
+    }));
+    ConnectionRequest request1 = mgr.assertRequest();
+    // A second acquisition waits: the pool is at capacity
+    Connection conn2 = new Connection();
+    AtomicBoolean served2 = new AtomicBoolean();
+    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      Assert.assertSame(conn2, lease.get());
+      served2.set(true);
+    }));
+    request1.connect(conn1, 1);
+    assertWaitUntil(served::get);
+    mgr.assertNoRequest();
+    // The kind change returns the capacity: the pool connects for the waiting acquisition
+    request1.listener.onKindChange(0);
+    mgr.assertRequest().connect(conn2, 0);
+    assertWaitUntil(served2::get);
+  }
+
+  @Test
   public void testAcquireTimeout() throws Exception {
     ContextInternal context = vertx.createEventLoopContext();
     ConnectionManager mgr = new ConnectionManager();
