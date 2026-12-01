@@ -60,6 +60,7 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
   private final ClientMetrics<?, ?, ?> clientMetrics;
   private io.vertx.core.http.impl.HttpClientConnection current;
   private boolean upgradeProcessed;
+  private Handler<Void> upgradeRejectedHandler;
 
   private Handler<Void> closeHandler;
   private Handler<Void> shutdownHandler;
@@ -81,6 +82,21 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
 
   public io.vertx.core.http.impl.HttpClientConnection unwrap() {
     return current;
+  }
+
+  /**
+   * @return whether the clear-text upgrade has not been resolved yet
+   */
+  public boolean upgradePending() {
+    return current instanceof Http1ClientConnection && !upgradeProcessed;
+  }
+
+  /**
+   * Set the handler signalled when the clear-text upgrade is rejected and the connection remains HTTP/1.1.
+   */
+  public Http2UpgradeClientConnection upgradeRejectedHandler(Handler<Void> handler) {
+    upgradeRejectedHandler = handler;
+    return this;
   }
 
   @Override
@@ -368,6 +384,7 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
       upgradedConnection.evictionHandler = null;
       upgradedConnection.concurrencyChangeHandler = null;
       upgradedConnection.invalidMessageHandler = null;
+      upgradedConnection.upgradeRejectedHandler = null;
       concurrencyChangeHandler.handle(conn.concurrency());
     }
 
@@ -418,6 +435,11 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
         public void upgradeRejected() {
           UpgradingStream.this.upgradeRejected = true;
           UpgradingStream.this.upgradedConnection.upgradeProcessed = true;
+          Handler<Void> handler = UpgradingStream.this.upgradedConnection.upgradeRejectedHandler;
+          UpgradingStream.this.upgradedConnection.upgradeRejectedHandler = null;
+          if (handler != null) {
+            handler.handle(null);
+          }
         }
         @Override
         public void upgradeFailure(Throwable cause) {
