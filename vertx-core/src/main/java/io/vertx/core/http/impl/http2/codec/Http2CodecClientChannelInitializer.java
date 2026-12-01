@@ -132,11 +132,13 @@ public class Http2CodecClientChannelInitializer implements Http2ClientChannelIni
               case UPGRADE_SUCCESSFUL:
                 // Remove Http1xClientConnection handler
                 pipeline.remove("handler");
-                // Go through
+                // Remove this handler
+                // Upgrade handler will remove itself and remove the HttpClientCodec
+                pipeline.remove(this);
+                break;
               case UPGRADE_REJECTED:
                 // Remove this handler
                 pipeline.remove(this);
-                // Upgrade handler will remove itself and remove the HttpClientCodec
                 result.upgradeRejected();
                 break;
             }

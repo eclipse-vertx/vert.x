@@ -348,6 +348,7 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
       pushHandler = null;
       closeHandler = null;
       upgradedConnection.current = conn;
+      upgradedConnection.upgradeProcessed = true;
       conn.closeHandler(upgradedConnection.closeHandler);
       conn.exceptionHandler(upgradedConnection.exceptionHandler);
       conn.pingHandler(upgradedConnection.pingHandler);
