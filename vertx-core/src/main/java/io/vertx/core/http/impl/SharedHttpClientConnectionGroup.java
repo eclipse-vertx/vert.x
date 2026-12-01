@@ -113,8 +113,10 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
     }
 
     @Override
-    public void onTimeout(PoolWaiter<HttpClientConnection> waiter) {
-      promise.fail(new NoStackTraceTimeoutException("The timeout of " + timeout + " ms has been exceeded when getting a connection to " + server));
+    public void onDequeue(PoolWaiter<HttpClientConnection> waiter, boolean timedOut) {
+      if (timedOut) {
+        promise.fail(new NoStackTraceTimeoutException("The timeout of " + timeout + " ms has been exceeded when getting a connection to " + server));
+      }
     }
 
     @Override

@@ -23,6 +23,11 @@ public class PoolWaiter<C> {
 
   /**
    * An interface notifying the connection borrower of the waiter lifecycle.
+   *
+   * <p> {@link #onEnqueue} signals the waiter remains in the pool wait queue, {@link #onDequeue}
+   * signals it left the queue: the two are emitted at most once and always paired. An acquisition
+   * satisfied without waiting emits neither. A waiter dequeued by its deadline gets nothing else,
+   * any other dequeue is followed by the acquisition settlement.
    */
   public interface Listener<C> {
 
@@ -38,16 +43,19 @@ public class PoolWaiter<C> {
      * The waiter is associated with a connection request.
      *
      * @param waiter the waiter
+     * @deprecated emitted by {@link SimpleConnectionPool} only, removed with it
      */
+    @Deprecated(forRemoval = true)
     default void onConnect(PoolWaiter<C> waiter) {
     }
 
     /**
-     * The waiter timed out: the pool removed it from the wait queue, nothing else.
+     * The waiter left the pool wait queue.
      *
      * @param waiter the waiter
+     * @param timeout whether the waiter deadline evicted it
      */
-    default void onTimeout(PoolWaiter<C> waiter) {
+    default void onDequeue(PoolWaiter<C> waiter, boolean timeout) {
     }
   }
 
