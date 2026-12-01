@@ -693,6 +693,10 @@ public class ConnectionPoolTest extends VertxTestBase {
       public void onConnect(PoolWaiter<Connection> waiter) {
         waiterFut.complete(waiter);
       }
+      @Override
+      public void onEnqueue(PoolWaiter<Connection> waiter) {
+        waiterFut.complete(waiter);
+      }
     }, 0, (res, err) -> {});
     PoolWaiter<Connection> waiter = waiterFut.get(20, TimeUnit.SECONDS);
     ConnectionRequest request = mgr.assertRequest();
@@ -852,6 +856,10 @@ public class ConnectionPoolTest extends VertxTestBase {
         public void onConnect(PoolWaiter<Connection> waiter) {
           waiterLatch.complete(waiter);
         }
+        @Override
+        public void onEnqueue(PoolWaiter<Connection> waiter) {
+          waiterLatch.complete(waiter);
+        }
       }, 0, (res, err) -> Assert.fail());
     waiterLatch.get(10, TimeUnit.SECONDS);
     CountDownLatch enqueuedLatch = new CountDownLatch(extra);
@@ -914,6 +922,10 @@ public class ConnectionPoolTest extends VertxTestBase {
     pool.acquire(context, new PoolWaiter.Listener<>() {
         @Override
         public void onConnect(PoolWaiter<Connection> waiter) {
+          w.complete(waiter);
+        }
+        @Override
+        public void onEnqueue(PoolWaiter<Connection> waiter) {
           w.complete(waiter);
         }
       }, 0, (res, err) -> {

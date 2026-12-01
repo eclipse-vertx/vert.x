@@ -98,8 +98,8 @@ public interface ConnectionPool<C> {
   /**
    * Like {@link #acquire(ContextInternal, int, Completable)} with a timeout: when the acquisition
    * remains pending after the timeout, the pool removes the waiter from the wait queue and signals
-   * {@link PoolWaiter.Listener#onTimeout}, nothing else. The timeout is checked when the pool
-   * executes, deadlines might be passed. The default implementation ignores the timeout.
+   * {@link PoolWaiter.Listener#onDequeue} with {@code timeout}, nothing else. The timeout is checked
+   * when the pool executes, deadlines might be passed. The default implementation ignores the timeout.
    */
   default void acquire(ContextInternal context, int kind, Duration timeout, Completable<Lease<C>> handler) {
     acquire(context, kind, handler);

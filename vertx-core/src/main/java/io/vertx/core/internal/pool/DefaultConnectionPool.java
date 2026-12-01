@@ -451,10 +451,13 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
         current = waiters.next(current);
         if (waiter.deadlineNanos != 0 && roundNanos - waiter.deadlineNanos >= 0) {
           waiters.remove(waiter);
+          boolean dequeued = waiter.queued;
           Task task = new Task() {
             @Override
             public void run() {
-              waiter.listener.onTimeout(waiter);
+              if (dequeued) {
+                waiter.listener.onDequeue(waiter, true);
+              }
             }
           };
           tasks.append(task);
@@ -491,9 +494,13 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
       PoolWaiter<C> waiter = waiters.poll();
       if (waiter != null) {
         waiter.disposed = true;
+        boolean dequeued = waiter.queued;
         Task task = new Task() {
           @Override
           public void run() {
+            if (dequeued) {
+              waiter.listener.onDequeue(waiter, false);
+            }
             waiter.handler.fail(cause);
           }
         };
@@ -535,9 +542,13 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
         waiter.disposed = true;
         slot1.usage++;
         LeaseImpl<C> lease = new LeaseImpl<>(slot1, waiter.handler);
+        boolean dequeued = waiter.queued;
         task = new Task() {
           @Override
           public void run() {
+            if (dequeued) {
+              waiter.listener.onDequeue(waiter, false);
+            }
             lease.emit();
           }
         };
@@ -552,9 +563,6 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
         task = new Task() {
           @Override
           public void run() {
-            if (waiter.listener != null) {
-              waiter.listener.onConnect(waiter);
-            }
             connect(slot2);
           }
         };
@@ -564,9 +572,13 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
         waiter.disposed = true;
         slot3.usage++;
         LeaseImpl<C> lease = new LeaseImpl<>(slot3, waiter.handler);
+        boolean dequeued = waiter.queued;
         task = new Task() {
           @Override
           public void run() {
+            if (dequeued) {
+              waiter.listener.onDequeue(waiter, false);
+            }
             lease.emit();
           }
         };
@@ -612,6 +624,7 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
     // Notify the admitted submissions still waiting
     for (PoolWaiter<C> waiter : admitted) {
       if (waiter.next != null && waiter.listener != null) {
+        waiter.queued = true;
         Task task = new Task() {
           @Override
           public void run() {
@@ -943,6 +956,7 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
     private final PoolWaiter<C> waiter;
     private final Completable<Boolean> handler;
     private boolean cancelled;
+    private boolean dequeued;
 
     public Cancel(PoolWaiter<C> waiter, Completable<Boolean> handler) {
       this.waiter = waiter;
@@ -959,13 +973,18 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
           }
         };
       }
-      cancelled = pool.waiters.remove(waiter) || !waiter.disposed;
+      boolean removed = pool.waiters.remove(waiter);
+      dequeued = removed && waiter.queued;
+      cancelled = removed || !waiter.disposed;
       waiter.disposed = true;
       return this;
     }
 
     @Override
     public void run() {
+      if (dequeued) {
+        waiter.listener.onDequeue(waiter, false);
+      }
       handler.succeed(cancelled);
     }
   }
@@ -1074,6 +1093,9 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
         @Override
         public void run() {
           waiters.forEach(w -> {
+            if (w.queued) {
+              w.listener.onDequeue(w, false);
+            }
             w.handler.fail(POOL_CLOSED_EXCEPTION);
           });
           handler.succeed(list);
