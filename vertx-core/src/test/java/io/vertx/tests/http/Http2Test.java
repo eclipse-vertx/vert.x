@@ -708,6 +708,50 @@ public class Http2Test extends HttpTest {
   }
 
   @Test
+  public void testClearTextUpgradeConnectionConcurrency() throws Exception {
+    server = vertx.createHttpServer();
+    server.requestHandler(req -> req.response().end());
+    startServer(testAddress);
+    client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_2));
+    HttpClientConnection conn = client.connect(new HttpConnectOptions().setServer(testAddress).setSsl(false)).await();
+    // The upgrade rides on the first request
+    conn.request(new RequestOptions(requestOptions).setSsl(false))
+      .compose(req -> req.send().compose(HttpClientResponse::end))
+      .await();
+    // A successfully upgraded connection reports the HTTP/2 concurrency
+    assertTrue(((io.vertx.core.http.impl.UnpooledHttpClientConnection) conn).unwrap().concurrency() > 1);
+  }
+
+  @Test
+  public void testClearTextUpgradeRejectedPoolGrowth() throws Exception {
+    // An HTTP/1.1 only server rejects the upgrade: the connection is reclassified and the pool
+    // dials more connections for the pending requests instead of staying capped by the HTTP/2
+    // pool size
+    AtomicInteger connections = new AtomicInteger();
+    List<HttpServerResponse> responses = Collections.synchronizedList(new ArrayList<>());
+    server = vertx.createHttpServer(new HttpServerOptions().setHttp2ClearTextEnabled(false));
+    server.connectionHandler(conn -> connections.incrementAndGet());
+    server.requestHandler(req -> {
+      // Send the response head, defer the end: the request holds the connection while the
+      // upgrade resolves
+      HttpServerResponse resp = req.response().setChunked(true);
+      resp.write("x");
+      responses.add(resp);
+    });
+    startServer(testAddress);
+    client = vertx.createHttpClient(new HttpClientOptions().setProtocolVersion(HttpVersion.HTTP_2));
+    Future<Buffer> body1 = client.request(new RequestOptions(requestOptions).setSsl(false))
+      .compose(req -> req.send().compose(HttpClientResponse::body));
+    Future<Buffer> body2 = client.request(new RequestOptions(requestOptions).setSsl(false))
+      .compose(req -> req.send().compose(HttpClientResponse::body));
+    AsyncTestBase.assertWaitUntil(() -> responses.size() == 2);
+    assertEquals(2, connections.get());
+    new ArrayList<>(responses).forEach(HttpServerResponse::end);
+    body1.await();
+    body2.await();
+  }
+
+  @Test
   public void testClearTextUpgradeWithBody() throws Exception {
     server = vertx.createHttpServer().requestHandler(req -> {
       req.bodyHandler(body -> req.response().end(body));

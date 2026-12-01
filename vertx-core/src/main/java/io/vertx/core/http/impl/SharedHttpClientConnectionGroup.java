@@ -16,8 +16,10 @@ import io.vertx.core.http.HttpVersion;
 import io.vertx.core.internal.ContextInternal;
 import io.vertx.core.impl.NoStackTraceTimeoutException;
 import io.vertx.core.internal.http.HttpClientTransport;
+import io.vertx.core.http.impl.tcp.Http2UpgradeClientConnection;
 import io.vertx.core.internal.pool.ConnectResult;
 import io.vertx.core.internal.pool.ConnectionPool;
+import io.vertx.core.internal.pool.DefaultConnectionPool;
 import io.vertx.core.internal.pool.PoolConnection;
 import io.vertx.core.internal.pool.PoolConnector;
 import io.vertx.core.internal.pool.Lease;
@@ -29,6 +31,7 @@ import io.vertx.core.spi.metrics.ClientMetrics;
 import io.vertx.core.spi.metrics.HttpClientMetrics;
 import io.vertx.core.spi.metrics.PoolMetrics;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiFunction;
@@ -102,43 +105,25 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
     private final ContextInternal context;
     private final long timeout;
     private final Promise<Lease<HttpClientConnection>> promise;
-    private long timerID;
 
     Request(ContextInternal context, long timeout, Promise<Lease<HttpClientConnection>> promise) {
       this.context = context;
       this.timeout = timeout;
       this.promise = promise;
-      this.timerID = -1L;
     }
 
     @Override
-    public void onEnqueue(PoolWaiter<HttpClientConnection> waiter) {
-      onConnect(waiter);
-    }
-
-    @Override
-    public void onConnect(PoolWaiter<HttpClientConnection> waiter) {
-      if (timeout > 0L && timerID == -1L) {
-        timerID = context.setTimer(timeout, id -> {
-          pool.pool.cancel(waiter, (res, err) -> {
-            if (err == null && res)
-              promise.fail(new NoStackTraceTimeoutException("The timeout of " + timeout + " ms has been exceeded when getting a connection to " + server));
-            });
-        });
-      }
+    public void onTimeout(PoolWaiter<HttpClientConnection> waiter) {
+      promise.fail(new NoStackTraceTimeoutException("The timeout of " + timeout + " ms has been exceeded when getting a connection to " + server));
     }
 
     @Override
     public void complete(Lease<HttpClientConnection> result, Throwable failure) {
-      if (timerID >= 0 && !context.owner().cancelTimer(timerID)) {
-        result.recycle();
-      } else {
-        promise.complete(result, failure);
-      }
+      promise.complete(result, failure);
     }
 
     void acquire() {
-      pool.acquire(context,this, promise);
+      pool.acquire(context, this, timeout, promise);
     }
   }
 
@@ -212,8 +197,12 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
       this.maxLifetimeMillis = maxLifetimeMillis;
       this.connectParams = connectParams;
       this.poolKind = initialPoolKind;
-      this.pool = ConnectionPool
-        .pool(this, new int[]{http1MaxSize, http2MaxSize}, queueMaxSize)
+      this.pool = DefaultConnectionPool
+        .builder(this)
+        .withMaxSizes(new int[]{http1MaxSize, http2MaxSize})
+        .withMaxWaiters(queueMaxSize)
+        .withConnectionChecker(this::checkConnection)
+        .build()
         .connectionSelector(LIFO_SELECTOR)
         .contextProvider(contextProvider);
     }
@@ -231,8 +220,12 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
       this.maxLifetimeMillis = maxLifetimeMillis;
       this.connectParams = connectParams;
       this.poolKind = 0;
-      this.pool = ConnectionPool
-        .pool(this, new int[]{http3MaxSize}, queueMaxSize)
+      this.pool = DefaultConnectionPool
+        .builder(this)
+        .withMaxSizes(new int[]{http3MaxSize})
+        .withMaxWaiters(queueMaxSize)
+        .withConnectionChecker(this::checkConnection)
+        .build()
         .connectionSelector(LIFO_SELECTOR)
         .contextProvider(contextProvider);
     }
@@ -249,7 +242,17 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
           connection.concurrencyChangeHandler(listener::onConcurrencyChange);
           owner.init(connection);
           long capacity = connection.concurrency();
-          int idx = connection.protocolVersion() != HttpVersion.HTTP_2 ? 0 : 1;
+          int idx;
+          if (connection instanceof Http2UpgradeClientConnection && ((Http2UpgradeClientConnection)connection).upgradePending()) {
+            // The clear-text upgrade rides on the first request: classify with the HTTP/2 intent
+            // so the pool does not dial into phantom HTTP/1 headroom, the concurrency raises with
+            // onConcurrencyChange when the upgrade succeeds; reclassify when it is rejected,
+            // returning the capacity so the pool can dial more HTTP/1 connections
+            idx = 1;
+            ((Http2UpgradeClientConnection)connection).upgradeRejectedHandler(v -> listener.onKindChange(0));
+          } else {
+            idx = connection.protocolVersion() != HttpVersion.HTTP_2 ? 0 : 1;
+          }
           return new ConnectResult<>(connection, capacity, idx);
         });
       if (owner.exceptionHandler != null) {
@@ -264,20 +267,24 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
 
     @Override
     public boolean isValid(HttpClientConnection connection) {
+      throw new UnsupportedOperationException();
+    }
+
+    private boolean checkConnection(HttpClientConnection connection) {
       return connection.isValid() && (maxLifetimeMillis == 0L || (System.currentTimeMillis() - connection.creationTimestamp()) <= maxLifetimeMillis);
     }
 
-    void checkExpired() {
-      pool
-        .evict(c -> !isValid(c), (lst, err) -> {
-          if (err == null) {
-            lst.forEach(HttpConnection::close);
-          }
-        });
+    @Override
+    public void close(HttpClientConnection connection) {
+      connection.close();
     }
 
-    void acquire(ContextInternal context, PoolWaiter.Listener<HttpClientConnection> listener, Promise<Lease<HttpClientConnection>> promise) {
-      pool.acquire(context, listener, poolKind, promise);
+    void checkExpired() {
+      pool.refresh();
+    }
+
+    void acquire(ContextInternal context, PoolWaiter.Listener<HttpClientConnection> listener, long timeout, Promise<Lease<HttpClientConnection>> promise) {
+      pool.acquire(context, listener, poolKind, timeout > 0L ? Duration.ofMillis(timeout) : null, promise);
     }
 
     void close() {

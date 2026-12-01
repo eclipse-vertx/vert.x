@@ -16,7 +16,6 @@ import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.*;
 import io.vertx.core.http.impl.CleanableHttpClient;
 import io.vertx.core.http.impl.HttpClientImpl;
-import io.vertx.core.net.NetServer;
 import io.vertx.core.net.ProxyOptions;
 import io.vertx.core.net.ProxyType;
 import io.vertx.core.net.SocketAddress;
@@ -37,7 +36,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static io.vertx.core.http.HttpMethod.GET;
 import static org.junit.Assert.*;
@@ -635,11 +634,11 @@ public class Http1xProxyTest extends HttpTestBase2 {
 
   @WithProxy(kind = ProxyKind.SOCKS5)
   @Test
-  public void testConnectionEstablishedAfterWaiterTimeoutIsClosed(Checkpoint checkpoint) throws Exception {
-    CountDownLatch latch = checkpoint.asLatch(2);
-    NetServer server = vertx.createNetServer();
-    server.connectHandler(socket -> socket.closeHandler(v -> latch.countDown()));
-    server.listen(DEFAULT_HTTP_PORT, DEFAULT_HTTP_HOST).await();
+  public void testConnectionEstablishedAfterWaiterTimeoutIsPreserved() throws Exception {
+    AtomicInteger connections = new AtomicInteger();
+    server.connectionHandler(conn -> connections.incrementAndGet());
+    server.requestHandler(req -> req.response().end());
+    startServer();
     proxy.successDelayMillis(Duration.ofMillis(500));
     client = vertx.createHttpClient(createBaseClientOptions()
       .setProxyOptions(new ProxyOptions()
@@ -647,11 +646,15 @@ public class Http1xProxyTest extends HttpTestBase2 {
         .setHost(DEFAULT_HTTP_HOST)
         .setPort(proxy.port())
         .setConnectTimeout(Duration.ofSeconds(5))));
-    client.request(new RequestOptions(requestOptions).setConnectTimeout(100))
-      .onComplete(ar -> {
-        assertTrue(ar.failed());
-        latch.countDown();
-      });
+    // The connection established after the waiter timed out is preserved in the pool: the next
+    // request reuses it
+    assertThat(client.request(new RequestOptions(requestOptions).setConnectTimeout(100)))
+      .isFailure()
+      .compose(cause -> client.request(new RequestOptions(requestOptions)))
+      .compose(req -> req.send().compose(HttpClientResponse::end))
+      .compose(v -> connections.get() == 1 ? Future.succeededFuture()
+        : Future.failedFuture(new AssertionError("Expected a single connection, got " + connections.get())))
+      .await();
   }
 
   @WithProxy(kind = ProxyKind.HTTP)
