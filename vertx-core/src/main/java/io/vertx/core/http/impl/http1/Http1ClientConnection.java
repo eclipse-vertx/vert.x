@@ -51,7 +51,7 @@ import io.vertx.core.internal.ContextInternal;
 import io.vertx.core.internal.streams.WriteResult;
 import io.vertx.core.internal.PromiseInternal;
 import io.vertx.core.internal.concurrent.InboundMessageQueue;
-import io.vertx.core.http.impl.SafeContentDecoder;
+import io.vertx.core.http.impl.ContentDecoderHandler;
 import io.vertx.core.internal.http.ContentDecoder;
 import io.vertx.core.internal.http.ContentEncoder;
 import io.vertx.core.internal.http.FlowController;
@@ -530,13 +530,9 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
         }
         @Override
         protected void handleConsumerClosed() {
-          StreamImpl stream = (StreamImpl)Stream.this;
-          ContentDecoder<?> decoder = stream.currentDecoder();
-          Throwable cause = trailers == null ? HttpUtils.CONNECTION_CLOSED_EXCEPTION : null;
-          if (cause != null) {
-            stream.contentDecoder = ContentDecoder.NULL;
+          if (trailers == null) {
+            ((StreamImpl)Stream.this).contentHandler.handleClose(HttpUtils.CONNECTION_CLOSED_EXCEPTION);
           }
-          decoder.handleClose(cause);
         }
       };
     }
@@ -638,45 +634,17 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
     private Handler<Void> closeHandler;
     private boolean trailersDispatched;
 
-    private ContentDecoder<?> contentDecoder;
-    private boolean contentStarted;
+    private final ContentDecoderHandler contentHandler;
     private io.vertx.core.http.impl.HttpRequestHead head;
 
     StreamImpl(ContextInternal context, Http1ClientConnection conn, int id, Object metric) {
       super(context, conn, id, metric);
+      this.contentHandler = new ContentDecoderHandler(context, this);
     }
 
     @Override
     public <T> Future<T> contentDecoder(ContentDecoder<T> decoder) {
-      if (contentStarted) {
-        throw new IllegalStateException("Content has already started");
-      }
-      ContentDecoder<?> previous = contentDecoder;
-      Future<T> result;
-      if (decoder != null) {
-        SafeContentDecoder<T> safeDecoder = new SafeContentDecoder<>(decoder, context);
-        safeDecoder.init(this);
-        contentDecoder = safeDecoder;
-        result = safeDecoder.future();
-      } else {
-        contentDecoder = null;
-        result = context.succeededFuture();
-      }
-      if (previous != null) {
-        previous.handleClose(HttpUtils.STREAM_CLOSED_EXCEPTION);
-      }
-      return result;
-    }
-
-    private ContentDecoder<?> currentDecoder() {
-      if (!contentStarted) {
-        contentStarted = true;
-        if (contentDecoder == null) {
-          contentDecoder = ContentDecoder.NULL;
-          contentDecoder.init(this);
-        }
-      }
-      return contentDecoder;
+      return contentHandler.replace(decoder);
     }
 
     @Override
@@ -897,7 +865,7 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
           handler.handle(trailers);
         }
       }
-      currentDecoder().handleEnd();
+      contentHandler.handleEnd();
     }
 
     @Override
@@ -913,7 +881,7 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
 
     @Override
     void handleChunk(ByteBuf chunk) {
-      currentDecoder().handle(chunk);
+      contentHandler.handle(chunk);
     }
 
     void handleContinue(Void v) {

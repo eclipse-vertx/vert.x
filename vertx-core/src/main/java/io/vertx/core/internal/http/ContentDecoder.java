@@ -66,10 +66,10 @@ public interface ContentDecoder<T> extends Handler<ByteBuf> {
   T handleEnd();
 
   /**
-   * Signals the underlying stream is closed, content chunks might still be delivered when the queue is paused.
+   * Signals the decoder is closed, nothing is delivered after this call.
    *
-   * @param cause {@code null} when the stream closed after receiving the end, otherwise the cause of the abrupt close,
-   *              e.g. a reset or a connection close, in which case nothing is delivered after this call
+   * @param cause {@code null} when the content ended, signalled after {@link #handleEnd()}, otherwise the cause of
+   *              the abrupt close, e.g. a reset or a connection close
    */
   void handleClose(Throwable cause);
 

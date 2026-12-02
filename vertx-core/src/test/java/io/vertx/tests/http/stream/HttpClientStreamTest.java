@@ -11,6 +11,7 @@
 package io.vertx.tests.http.stream;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.vertx.core.Handler;
 import io.vertx.core.Promise;
 import io.vertx.core.buffer.Buffer;
@@ -34,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static io.vertx.test.core.FutureAssert.assertThat;
@@ -201,6 +203,169 @@ public abstract class HttpClientStreamTest extends SimpleHttpTest2 {
       HostAndPort.authority("localhost", testAddress.port()),
       null);
     stream.head(head).end().await();
+  }
+
+  @Test
+  public void testContentDecoderSetAfterResponseEnded(Checkpoint checkpoint1, Checkpoint checkpoint2) throws Exception {
+    handler = request -> request.response().end("Hello World");
+    startServer(testAddress);
+    HttpClientStream stream = client.openStream(requestOptions).await();
+    Promise<Void> closed = Promise.promise();
+    stream.closeHandler(v -> closed.tryComplete());
+    assertThat(stream.contentDecoder(pausingDecoder()))
+      .isFailure()
+      .verify(checkpoint1);
+    HttpClientConnection connection = stream.connection();
+    HttpRequestHead head = new HttpRequestHead(
+      "https",
+      HttpMethod.GET,
+      "/",
+      connection.newHttpRequestHeaders(),
+      HostAndPort.authority("localhost", testAddress.port()),
+      null);
+    stream.head(head).end().await();
+    closed.future().await();
+    List<String> events = Collections.synchronizedList(new ArrayList<>());
+    Buffer body = stream.context().<Buffer>future(p -> {
+      AtomicReference<FlowController> flowController = new AtomicReference<>();
+      stream.<Buffer>contentDecoder(new ContentDecoder<>() {
+        final Buffer content = Buffer.buffer();
+        @Override
+        public void init(FlowController fc) {
+          events.add("init");
+          flowController.set(fc);
+        }
+        @Override
+        public void handle(ByteBuf chunk) {
+          if (!events.get(events.size() - 1).equals("handle")) {
+            events.add("handle");
+          }
+          content.appendBytes(ByteBufUtil.getBytes(chunk));
+        }
+        @Override
+        public Buffer handleEnd() {
+          events.add("handleEnd");
+          return content;
+        }
+        @Override
+        public void handleClose(Throwable cause) {
+          events.add(cause == null ? "handleClose" : "handleClose(abrupt)");
+          checkpoint2.succeed();
+        }
+      }).onComplete(p);
+      flowController.get().resume();
+    }).await();
+    assertEquals("Hello World", body.toString());
+    checkpoint2.awaitSuccess();
+    assertEquals(List.of("init", "handle", "handleEnd", "handleClose"), events);
+  }
+
+  @Test
+  public void testContentDecoderSetAfterAbruptClose(Checkpoint checkpoint1, Checkpoint checkpoint2) throws Exception {
+    handler = request -> request
+      .response()
+      .setChunked(true)
+      .write("chunk")
+      .onComplete(v -> request.connection().close());
+    startServer(testAddress);
+    HttpClientStream stream = client.openStream(requestOptions).await();
+    Promise<Void> closed = Promise.promise();
+    stream.closeHandler(v -> closed.tryComplete());
+    assertThat(stream.contentDecoder(pausingDecoder()))
+      .isFailure()
+      .verify(checkpoint1);
+    HttpClientConnection connection = stream.connection();
+    HttpRequestHead head = new HttpRequestHead(
+      "https",
+      HttpMethod.GET,
+      "/",
+      connection.newHttpRequestHeaders(),
+      HostAndPort.authority("localhost", testAddress.port()),
+      null);
+    stream.head(head).end().await();
+    closed.future().await();
+    List<String> events = Collections.synchronizedList(new ArrayList<>());
+    assertThat(stream.context().<Buffer>future(p -> stream.<Buffer>contentDecoder(new ContentDecoder<>() {
+        @Override
+        public void init(FlowController flowController) {
+          events.add("init");
+        }
+        @Override
+        public void handle(ByteBuf chunk) {
+          events.add("handle");
+        }
+        @Override
+        public Buffer handleEnd() {
+          events.add("handleEnd");
+          return null;
+        }
+        @Override
+        public void handleClose(Throwable cause) {
+          events.add(cause == null ? "handleClose" : "handleClose(abrupt)");
+          checkpoint2.succeed();
+        }
+      }).onComplete(p)))
+      .isFailure()
+      .await();
+    checkpoint2.awaitSuccess();
+    assertEquals(List.of("init", "handleClose(abrupt)"), events);
+  }
+
+  @Test
+  public void testContentDecoderSetAfterContentDelivered(Checkpoint checkpoint) throws Exception {
+    handler = request -> request.response().end("Hello World");
+    startServer(testAddress);
+    HttpClientStream stream = client.openStream(requestOptions).await();
+    stream.contentDecoder(new ContentDecoder<Void>() {
+      @Override
+      public void init(FlowController flowController) {
+      }
+      @Override
+      public void handle(ByteBuf chunk) {
+        try {
+          stream.contentDecoder(ContentDecoder.NULL);
+          checkpoint.fail(new AssertionError("Expected IllegalStateException"));
+        } catch (IllegalStateException e) {
+          checkpoint.succeed();
+        }
+      }
+      @Override
+      public Void handleEnd() {
+        return null;
+      }
+      @Override
+      public void handleClose(Throwable cause) {
+      }
+    });
+    HttpClientConnection connection = stream.connection();
+    HttpRequestHead head = new HttpRequestHead(
+      "https",
+      HttpMethod.GET,
+      "/",
+      connection.newHttpRequestHeaders(),
+      HostAndPort.authority("localhost", testAddress.port()),
+      null);
+    stream.head(head).end().await();
+    checkpoint.awaitSuccess();
+  }
+
+  private static ContentDecoder<Void> pausingDecoder() {
+    return new ContentDecoder<>() {
+      @Override
+      public void init(FlowController flowController) {
+        flowController.pause();
+      }
+      @Override
+      public void handle(ByteBuf chunk) {
+      }
+      @Override
+      public Void handleEnd() {
+        return null;
+      }
+      @Override
+      public void handleClose(Throwable cause) {
+      }
+    };
   }
 
   @Test

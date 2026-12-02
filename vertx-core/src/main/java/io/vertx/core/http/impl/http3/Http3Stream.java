@@ -22,7 +22,7 @@ import io.vertx.core.MultiMap;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpFrame;
 import io.vertx.core.http.HttpVersion;
-import io.vertx.core.http.impl.SafeContentDecoder;
+import io.vertx.core.http.impl.ContentDecoderHandler;
 import io.vertx.core.internal.http.ContentDecoder;
 import io.vertx.core.internal.http.ContentEncoder;
 import io.vertx.core.internal.streams.WriteResult;
@@ -68,14 +68,14 @@ public abstract class Http3Stream<S extends Http3Stream<S, C>, C extends Http3Co
   private Handler<Void> closeHandler;
   private Handler<Throwable> exceptionHandler;
 
-  private ContentDecoder<?> contentDecoder;
-  private boolean contentStarted;
+  private final ContentDecoderHandler contentHandler;
 
   public Http3Stream(C connection, QuicStreamInternal stream, ContextInternal context, StreamObserver observer) {
     this.stream = stream;
     this.context = context;
     this.connection = connection;
     this.observer = observer;
+    this.contentHandler = new ContentDecoderHandler(context, this);
   }
 
   protected HttpHeaders headOf(Http3Headers headers) {
@@ -105,7 +105,7 @@ public abstract class Http3Stream<S extends Http3Stream<S, C>, C extends Http3Co
 
   protected void handleData(ByteBuf buffer) {
     bytesRead += buffer.readableBytes();
-    context.dispatch(buffer, currentDecoder());
+    contentHandler.handle(buffer);
   }
 
   protected void handleReset(long code) {
@@ -134,8 +134,7 @@ public abstract class Http3Stream<S extends Http3Stream<S, C>, C extends Http3Co
       }
       context.dispatch(trailers, trailHandler);
     }
-    ContentDecoder<?> decoder = currentDecoder();
-    context.dispatch(null, v -> decoder.handleEnd());
+    contentHandler.handleEnd();
   }
 
   protected void handleClose() {
@@ -153,16 +152,8 @@ public abstract class Http3Stream<S extends Http3Stream<S, C>, C extends Http3Co
     } else {
       handleException(HttpUtils.CONNECTION_CLOSED_EXCEPTION);
     }
-    ContentDecoder<?> decoder = currentDecoder();
-    ContextInternal prev = context.beginDispatch();
-    try {
-      Throwable cause = inputShutdown ? null : HttpUtils.CONNECTION_CLOSED_EXCEPTION;
-      if (cause != null) {
-        contentDecoder = ContentDecoder.NULL;
-      }
-      decoder.handleClose(cause);
-    } finally {
-      context.endDispatch(prev);
+    if (!inputShutdown) {
+      contentHandler.handleClose(HttpUtils.CONNECTION_CLOSED_EXCEPTION);
     }
     Handler<Void> handler = closeHandler;
     if (handler != null) {
@@ -438,34 +429,6 @@ public abstract class Http3Stream<S extends Http3Stream<S, C>, C extends Http3Co
   }
 
   public <T> Future<T> contentDecoder(ContentDecoder<T> decoder) {
-    if (contentStarted) {
-      throw new IllegalStateException("Content has already started");
-    }
-    ContentDecoder<?> previous = contentDecoder;
-    Future<T> result;
-    if (decoder != null) {
-      SafeContentDecoder<T> safeDecoder = new SafeContentDecoder<>(decoder, context);
-      safeDecoder.init(this);
-      contentDecoder = safeDecoder;
-      result = safeDecoder.future();
-    } else {
-      contentDecoder = null;
-      result = context.succeededFuture();
-    }
-    if (previous != null) {
-      previous.handleClose(HttpUtils.STREAM_CLOSED_EXCEPTION);
-    }
-    return result;
-  }
-
-  private ContentDecoder<?> currentDecoder() {
-    if (!contentStarted) {
-      contentStarted = true;
-      if (contentDecoder == null) {
-        contentDecoder = ContentDecoder.NULL;
-        contentDecoder.init(this);
-      }
-    }
-    return contentDecoder;
+    return contentHandler.replace(decoder);
   }
 }

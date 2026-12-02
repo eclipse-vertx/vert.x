@@ -196,30 +196,29 @@ public abstract class HttpServerStreamTest extends SimpleHttpTest2 {
     String expectedChunk = TestUtils.randomAlphaString(128);
     handler = stream -> {
       AtomicInteger bytes = new AtomicInteger();
-      AtomicBoolean closed = new AtomicBoolean();
-      stream.contentDecoder(new ContentDecoderBase() {
+      AtomicBoolean ended = new AtomicBoolean();
+      ContentDecoderBase decoder = new ContentDecoderBase() {
         @Override
         protected void handleImpl(ByteBuf chunk) {
           if (bytes.getAndAdd(chunk.readableBytes()) == 0) {
             flowController.pause();
             checkpoint2.succeed();
-          } else {
-            assertTrue(closed.get());
           }
         }
         @Override
         protected void handleEndImpl() {
-          assertTrue(closed.get());
           assertEquals(numChunks * expectedChunk.length(), bytes.get());
-          checkpoint1.succeed();
+          ended.set(true);
         }
         @Override
         protected void handleCloseImpl(Throwable cause) {
           assertNull(cause);
-          closed.set(true);
-          flowController.resume();
+          assertTrue(ended.get());
+          checkpoint1.succeed();
         }
-      });
+      };
+      stream.closeHandler(v -> decoder.flowController.resume());
+      stream.contentDecoder(decoder);
     };
     startServer(testAddress);
     HttpClientRequest request = client
