@@ -40,16 +40,6 @@ public class PoolWaiter<C> {
     }
 
     /**
-     * The waiter is associated with a connection request.
-     *
-     * @param waiter the waiter
-     * @deprecated emitted by {@link SimpleConnectionPool} only, removed with it
-     */
-    @Deprecated(forRemoval = true)
-    default void onConnect(PoolWaiter<C> waiter) {
-    }
-
-    /**
      * The waiter left the pool wait queue.
      *
      * @param waiter the waiter

@@ -186,9 +186,9 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
   private boolean closed;
 
   // Selectors
-  private BiFunction<PoolWaiter<C>, List<PoolConnection<C>>, PoolConnection<C>> selector;
-  private Function<ContextInternal, ContextInternal> contextProvider;
-  private BiFunction<PoolWaiter<C>, List<PoolConnection<C>>, PoolConnection<C>> fallbackSelector;
+  private final BiFunction<PoolWaiter<C>, List<PoolConnection<C>>, PoolConnection<C>> selector;
+  private final Function<ContextInternal, ContextInternal> contextProvider;
+  private final BiFunction<PoolWaiter<C>, List<PoolConnection<C>>, PoolConnection<C>> fallbackSelector;
 
   // Connection state
   private final Slot<C>[] slots;    // The pool connections, this array is not sparse
@@ -245,7 +245,7 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
   }
 
   public static <C> DefaultConnectionPool<C> pool(PoolConnector<C> connector, int[] maxSizes, int maxWaiters) {
-    return new DefaultConnectionPool<>(connector, maxSizes, maxWaiters, null, null, null, 0, null);
+    return new DefaultConnectionPool<>(connector, maxSizes, maxWaiters, null, null, null, 0, null, null, null);
   }
 
   public static <C> Builder<C> builder(PoolConnector<C> connector) {
@@ -262,6 +262,8 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
     private Predicate<C> connectionChecker;
     private int defaultKind;
     private Supplier<ContextInternal> contextSupplier;
+    private BiFunction<PoolWaiter<C>, List<PoolConnection<C>>, PoolConnection<C>> connectionSelector;
+    private Function<ContextInternal, ContextInternal> contextProvider;
 
     Builder(PoolConnector<C> connector) {
       this.connector = Objects.requireNonNull(connector);
@@ -302,18 +304,30 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
       return this;
     }
 
+    public Builder<C> withConnectionSelector(BiFunction<PoolWaiter<C>, List<PoolConnection<C>>, PoolConnection<C>> connectionSelector) {
+      this.connectionSelector = connectionSelector;
+      return this;
+    }
+
+    public Builder<C> withContextProvider(Function<ContextInternal, ContextInternal> contextProvider) {
+      this.contextProvider = contextProvider;
+      return this;
+    }
+
     public DefaultConnectionPool<C> build() {
-      return new DefaultConnectionPool<>(connector, Objects.requireNonNull(maxSizes), maxWaiters, connectRetryDelay, connectionChecker, minSizes, defaultKind, contextSupplier);
+      return new DefaultConnectionPool<>(connector, Objects.requireNonNull(maxSizes), maxWaiters, connectRetryDelay, connectionChecker, minSizes, defaultKind, contextSupplier, connectionSelector, contextProvider);
     }
   }
 
   DefaultConnectionPool(PoolConnector<C> connector, int[] maxSizes) {
-    this(connector, maxSizes, -1, null, null, null, 0, null);
+    this(connector, maxSizes, -1, null, null, null, 0, null, null, null);
   }
 
   DefaultConnectionPool(PoolConnector<C> connector, int[] maxSizes, int maxWaiters, Duration connectRetryDelay,
                         Predicate<C> connectionChecker, int[] minSizes, int defaultKind,
-                        Supplier<ContextInternal> contextSupplier) {
+                        Supplier<ContextInternal> contextSupplier,
+                        BiFunction<PoolWaiter<C>, List<PoolConnection<C>>, PoolConnection<C>> connectionSelector,
+                        Function<ContextInternal, ContextInternal> contextProvider) {
 
     int[] capacities = new int[maxSizes.length];
     int maxCapacity = 1;
@@ -361,9 +375,9 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
     this.capacity = 0;
     this.maxCapacity = maxCapacity;
     this.sync = new CombinerExecutor<>(this, this::finalAction);
-    this.selector = (BiFunction) SAME_EVENT_LOOP_SELECTOR;
+    this.selector = connectionSelector != null ? connectionSelector : (BiFunction) SAME_EVENT_LOOP_SELECTOR;
     this.fallbackSelector = (BiFunction) FIRST_AVAILABLE_SELECTOR;
-    this.contextProvider = EVENT_LOOP_CONTEXT_PROVIDER;
+    this.contextProvider = contextProvider != null ? contextProvider : EVENT_LOOP_CONTEXT_PROVIDER;
     this.submitted = new Waiters<>();
     this.waiters = new Waiters<>();
     this.tasks = new TaskList();
@@ -373,18 +387,6 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
     this.minCapacity = minCapacity;
     this.defaultKind = defaultKind;
     this.contextSupplier = contextSupplier;
-  }
-
-  @Override
-  public ConnectionPool<C> connectionSelector(BiFunction<PoolWaiter<C>, List<PoolConnection<C>>, PoolConnection<C>> selector) {
-    this.selector = selector;
-    return this;
-  }
-
-  @Override
-  public ConnectionPool<C> contextProvider(Function<ContextInternal, ContextInternal> contextProvider) {
-    this.contextProvider = contextProvider;
-    return this;
   }
 
   private void execute(Executor.Action<DefaultConnectionPool<C>> action) {
@@ -924,16 +926,6 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
       }
       return pool.progress();
     }
-  }
-
-  @Override
-  public void acquire(ContextInternal context, int kind, Completable<Lease<C>> handler) {
-    acquire(context, PoolWaiter.NULL_LISTENER, kind, null, handler);
-  }
-
-  @Override
-  public void acquire(ContextInternal context, PoolWaiter.Listener<C> listener, int kind, Completable<Lease<C>> handler) {
-    acquire(context, listener, kind, null, handler);
   }
 
   @Override
