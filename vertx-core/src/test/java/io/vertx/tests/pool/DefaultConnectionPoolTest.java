@@ -43,11 +43,11 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     Connection conn1 = new Connection();
     Connection conn2 = new Connection();
     CountDownLatch latch = new CountDownLatch(2);
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       lease.recycle();
       latch.countDown();
     }));
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       lease.recycle();
       latch.countDown();
     }));
@@ -69,7 +69,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     // Borrowing evicts stale connections before serving: the acquisition gets a fresh connection
     conn2.valid = false;
     Connection conn3 = new Connection();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       Assert.assertSame(conn3, lease.get());
       Assert.assertTrue(conn2.closed);
       testComplete();
@@ -88,7 +88,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
       .build();
     Connection conn = new Connection();
     AtomicReference<Lease<Connection>> leaseRef = new AtomicReference<>();
-    pool.acquire(context, 0, TestUtils.onSuccess2(leaseRef::set));
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(leaseRef::set));
     mgr.assertRequest().connect(conn, 0);
     assertWaitUntil(() -> leaseRef.get() != null);
     // A busy connection finishes its leases
@@ -137,12 +137,12 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
       .withMaxWaiters(10)
       .withConnectRetryDelay(Duration.ofMillis(20))
       .build();
-    pool.acquire(context, 0, (res, err) -> {
+    pool.acquire(context, 0, TIMEOUT, (res, err) -> {
       // Fails with the connect failure
     });
     AtomicBoolean served = new AtomicBoolean();
     Connection expected = new Connection();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       Assert.assertSame(expected, lease.get());
       served.set(true);
     }));
@@ -168,12 +168,12 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
       .withMaxWaiters(10)
       .withConnectRetryDelay(Duration.ofSeconds(10))
       .build();
-    pool.acquire(context, 0, (res, err) -> {
+    pool.acquire(context, 0, TIMEOUT, (res, err) -> {
       // Fails with the connect failure
     });
     Connection conn1 = new Connection();
     AtomicBoolean served = new AtomicBoolean();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       Assert.assertSame(conn1, lease.get());
       served.set(true);
     }));
@@ -185,7 +185,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     // A third acquisition falls in the wait queue, the delay suspends the connect
     Connection conn2 = new Connection();
     AtomicBoolean served2 = new AtomicBoolean();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       Assert.assertSame(conn2, lease.get());
       served2.set(true);
     }));
@@ -218,7 +218,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
     EventListener listener = new EventListener();
     // The acquisition waits covered by its own connect: the connect success dequeues it
-    pool.acquire(context, listener, 0, (res, err) -> listener.events.add("settled"));
+    pool.acquire(context, listener, 0, TIMEOUT, (res, err) -> listener.events.add("settled"));
     mgr.assertRequest().connect(new Connection(), 0);
     assertWaitUntil(() -> listener.events.contains("settled"));
     Assert.assertEquals(Arrays.asList("enqueue", "dequeue", "settled"), listener.events);
@@ -230,7 +230,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
     EventListener listener = new EventListener();
-    pool.acquire(context, listener, 0, (res, err) -> listener.events.add("settled"));
+    pool.acquire(context, listener, 0, TIMEOUT, (res, err) -> listener.events.add("settled"));
     // The connect failure fails the head of the wait queue
     mgr.assertRequest().fail(new Exception("failure"));
     assertWaitUntil(() -> listener.events.contains("settled"));
@@ -242,11 +242,11 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     ContextInternal context = vertx.createEventLoopContext();
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
-    pool.acquire(context, 0, (res, err) -> {
+    pool.acquire(context, 0, TIMEOUT, (res, err) -> {
     });
     mgr.assertRequest();
     EventListener listener = new EventListener();
-    pool.acquire(context, listener, 0, (res, err) -> listener.events.add("settled"));
+    pool.acquire(context, listener, 0, TIMEOUT, (res, err) -> listener.events.add("settled"));
     assertWaitUntil(() -> listener.events.contains("enqueue"));
     pool.close((res, err) -> {
     });
@@ -260,11 +260,11 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
     AtomicReference<Lease<Connection>> leaseRef = new AtomicReference<>();
-    pool.acquire(context, 0, TestUtils.onSuccess2(leaseRef::set));
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(leaseRef::set));
     mgr.assertRequest().connect(new Connection(), 0);
     assertWaitUntil(() -> leaseRef.get() != null);
     EventListener listener = new EventListener();
-    pool.acquire(context, listener, 0, (res, err) -> listener.events.add("settled"));
+    pool.acquire(context, listener, 0, TIMEOUT, (res, err) -> listener.events.add("settled"));
     assertWaitUntil(() -> listener.events.contains("enqueue"));
     // The recycled connection serves the waiter
     leaseRef.get().recycle();
@@ -277,11 +277,11 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     ContextInternal context = vertx.createEventLoopContext();
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
-    pool.acquire(context, 0, (res, err) -> {
+    pool.acquire(context, 0, TIMEOUT, (res, err) -> {
     });
     mgr.assertRequest();
     EventListener listener = new EventListener();
-    pool.acquire(context, listener, 0, (res, err) -> listener.events.add("settled"));
+    pool.acquire(context, listener, 0, TIMEOUT, (res, err) -> listener.events.add("settled"));
     assertWaitUntil(() -> listener.waiter != null);
     AtomicBoolean cancelled = new AtomicBoolean();
     pool.cancel(listener.waiter, TestUtils.onSuccess2(cancelled::set));
@@ -294,7 +294,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     ContextInternal context = vertx.createEventLoopContext();
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       // The connection is held, the next acquisition waits
     }));
     mgr.assertRequest().connect(new Connection(), 0);
@@ -308,20 +308,37 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
   }
 
   @Test
+  public void testAcquireTimeoutRequired() throws Exception {
+    ConnectionManager mgr = new ConnectionManager();
+    ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
+    ContextInternal context = vertx.createEventLoopContext();
+    AtomicReference<Throwable> failure = new AtomicReference<>();
+    pool.acquire(context, 0, (res, err) -> failure.set(err));
+    assertWaitUntil(() -> failure.get() instanceof IllegalArgumentException);
+    failure.set(null);
+    pool.acquire(context, 0, Duration.ZERO, (res, err) -> failure.set(err));
+    assertWaitUntil(() -> failure.get() instanceof IllegalArgumentException);
+    failure.set(null);
+    pool.acquire(context, 0, Duration.ofSeconds(-1), (res, err) -> failure.set(err));
+    assertWaitUntil(() -> failure.get() instanceof IllegalArgumentException);
+    mgr.assertNoRequest();
+  }
+
+  @Test
   public void testKindChange() {
     ContextInternal context = vertx.createEventLoopContext();
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 5, 1 });
     Connection conn1 = new Connection();
     AtomicBoolean served = new AtomicBoolean();
-    pool.acquire(context, 1, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 1, TIMEOUT, TestUtils.onSuccess2(lease -> {
       served.set(true);
     }));
     ConnectionRequest request1 = mgr.assertRequest();
     // A second acquisition waits: the pool is at capacity
     Connection conn2 = new Connection();
     AtomicBoolean served2 = new AtomicBoolean();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       Assert.assertSame(conn2, lease.get());
       served2.set(true);
     }));
@@ -340,7 +357,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
     Connection conn1 = new Connection();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       // The connection is held, the next acquisition waits
     }));
     mgr.assertRequest().connect(conn1, 0);
@@ -367,7 +384,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
     // A first acquisition connects
     AtomicBoolean failed = new AtomicBoolean();
-    pool.acquire(context, 0, (res, err) -> {
+    pool.acquire(context, 0, TIMEOUT, (res, err) -> {
       if (err != null) {
         failed.set(true);
       }
@@ -382,7 +399,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
       }
     }, 0, Duration.ofMillis(10), (res, err) -> {
     });
-    pool.acquire(context, 0, (res, err) -> {
+    pool.acquire(context, 0, TIMEOUT, (res, err) -> {
     });
     Thread.sleep(20);
     // The connect failure opens the round: the timed out waiter eviction and the connect failure
@@ -430,7 +447,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     assertWaitUntil(() -> pool.size() == 3);
     // An acquisition is served from the pooled connections
     AtomicBoolean served = new AtomicBoolean();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       served.set(true);
     }));
     assertWaitUntil(served::get);
@@ -452,7 +469,7 @@ public class DefaultConnectionPoolTest extends ConnectionPoolTest {
     // A waiter arriving while the floor connect is in flight is covered by it
     Connection expected = new Connection();
     AtomicBoolean served = new AtomicBoolean();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       Assert.assertSame(expected, lease.get());
       served.set(true);
     }));

@@ -1061,7 +1061,7 @@ You can configure various pool {@link io.vertx.core.http.PoolOptions options} as
 * {@link io.vertx.core.http.PoolOptions options#setHttp1MaxSize} the maximum number of opened per HTTP/1.x server (5 by default)
 * {@link io.vertx.core.http.PoolOptions options#setHttp2MaxSize} the maximum number of opened per HTTP/2 server (1 by default), you *should* not change this value since a single HTTP/2 connection is capable of delivering the same performance level than multiple HTTP/1.x connections
 * {@link io.vertx.core.http.PoolOptions options#setHttp3MaxSize} the maximum number of opened per HTTP/3 server (1 by default), you *should* not change this value since a single HTTP/3 connection is capable of delivering the same performance level than multiple HTTP/1.x connections
-* {@link io.vertx.core.http.PoolOptions options#setCleanerPeriod} the period in milliseconds at which the pool checks expired connections (1 second by default)
+* {@link io.vertx.core.http.PoolOptions options#setRefreshPeriod} the period at which the pool performs its maintenance tasks (100 milliseconds by default): expired connections are closed and expired connection acquisitions are timed out, the period bounds the resolution of the connect timeout
 * {@link io.vertx.core.http.PoolOptions options#setEventLoopSize} sets the number of event loops the pool use
 ** the default value `0` configures the pool to use the event loop of the caller
 ** a positive value configures the pool load balance the creation of connection over a list of event loops determined by the value

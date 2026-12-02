@@ -12,7 +12,6 @@
 package io.vertx.tests.http;
 
 import io.netty.buffer.ByteBufUtil;
-import io.netty.channel.ConnectTimeoutException;
 import io.netty.channel.EventLoop;
 import io.netty.handler.codec.compression.DecompressionException;
 import io.netty.handler.codec.http.HttpHeaderNames;
@@ -5200,7 +5199,7 @@ public abstract class HttpTest extends SimpleHttpTest2 {
 
   protected void testKeepAliveTimeout(Checkpoint checkpoint, HttpClientConfigurator options, PoolOptions poolOptions, int numReqs) throws Exception {
     startServer(testAddress);
-    client = options.create(vertx, poolOptions.setCleanerPeriod(1));
+    client = options.create(vertx, poolOptions.setRefreshPeriod(Duration.ofMillis(1)));
     AtomicInteger respCount = new AtomicInteger();
     List<Future<?>> futures = new ArrayList<>();
     for (int i = 0;i < numReqs;i++) {
@@ -5230,12 +5229,12 @@ public abstract class HttpTest extends SimpleHttpTest2 {
 
   @Test
   public void testPoolNotExpiring1(Checkpoint checkpoint) throws Exception {
-    testPoolNotExpiring(checkpoint, config.forClient().setKeepAliveTimeout(Duration.ofSeconds(100)), new PoolOptions().setCleanerPeriod(0));
+    testPoolNotExpiring(checkpoint, config.forClient().setKeepAliveTimeout(Duration.ofSeconds(100)), new PoolOptions());
   }
 
   @Test
   public void testPoolNotExpiring2(Checkpoint checkpoint) throws Exception {
-    testPoolNotExpiring(checkpoint, config.forClient().setKeepAliveTimeout(Duration.ofSeconds(0)), new PoolOptions().setCleanerPeriod(10));
+    testPoolNotExpiring(checkpoint, config.forClient().setKeepAliveTimeout(Duration.ofSeconds(0)), new PoolOptions().setRefreshPeriod(Duration.ofMillis(10)));
   }
 
   private void testPoolNotExpiring(Checkpoint checkpoint, HttpClientConfigurator options, PoolOptions poolOptions) throws Exception {
@@ -5268,7 +5267,7 @@ public abstract class HttpTest extends SimpleHttpTest2 {
   @Test
   public void testMaxLifetime(Checkpoint checkpoint) throws Exception {
 
-    int poolCleanerPeriod = 100;
+    int poolRefreshPeriod = 100;
     int maxLifetime = 3000;
     server
       .connectionHandler(conn -> {
@@ -5276,9 +5275,9 @@ public abstract class HttpTest extends SimpleHttpTest2 {
         conn.closeHandler(v -> {
           long lifetime = System.currentTimeMillis() - now;
           int delta = 500;
-          int lowerBound = maxLifetime - poolCleanerPeriod - delta;
+          int lowerBound = maxLifetime - poolRefreshPeriod - delta;
           assertTrue("Was expecting connection to be closed in more than " + lowerBound + ": " + lifetime, lifetime >= lowerBound);
-          int upperBound = maxLifetime + poolCleanerPeriod + delta;
+          int upperBound = maxLifetime + poolRefreshPeriod + delta;
           assertTrue("Was expecting connection to be closed in less than " + upperBound + ": " + lifetime, lifetime <= upperBound);
           checkpoint.succeed();
         });
@@ -5289,7 +5288,7 @@ public abstract class HttpTest extends SimpleHttpTest2 {
     startServer(testAddress);
 
     PoolOptions poolOptions = new PoolOptions()
-      .setCleanerPeriod(poolCleanerPeriod)
+      .setRefreshPeriod(Duration.ofMillis(poolRefreshPeriod))
       .setMaxLifetime(maxLifetime)
       .setMaxLifetimeUnit(TimeUnit.MILLISECONDS);
     client = createHttpClient(poolOptions);
@@ -6753,7 +6752,7 @@ public abstract class HttpTest extends SimpleHttpTest2 {
       client
         .request(new RequestOptions().setHost(TestUtils.NON_ROUTABLE_HOST).setPort(config.port()))
         .await();
-    }).isInstanceOf(ConnectTimeoutException.class);
+    }).isInstanceOf(TimeoutException.class);
   }
 
   @Test
