@@ -204,9 +204,9 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
         .withMaxSizes(new int[]{http1MaxSize, http2MaxSize})
         .withMaxWaiters(queueMaxSize)
         .withConnectionChecker(this::checkConnection)
-        .build()
-        .connectionSelector(LIFO_SELECTOR)
-        .contextProvider(contextProvider);
+        .withConnectionSelector(LIFO_SELECTOR)
+        .withContextProvider(contextProvider)
+        .build();
     }
 
     Pool(SharedHttpClientConnectionGroup owner,
@@ -227,9 +227,9 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
         .withMaxSizes(new int[]{http3MaxSize})
         .withMaxWaiters(queueMaxSize)
         .withConnectionChecker(this::checkConnection)
-        .build()
-        .connectionSelector(LIFO_SELECTOR)
-        .contextProvider(contextProvider);
+        .withConnectionSelector(LIFO_SELECTOR)
+        .withContextProvider(contextProvider)
+        .build();
     }
 
     @Override
@@ -265,11 +265,6 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
         });
       }
       return fut;
-    }
-
-    @Override
-    public boolean isValid(HttpClientConnection connection) {
-      throw new UnsupportedOperationException();
     }
 
     private boolean checkConnection(HttpClientConnection connection) {

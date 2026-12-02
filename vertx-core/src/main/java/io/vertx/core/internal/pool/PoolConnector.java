@@ -30,18 +30,6 @@ public interface PoolConnector<C> {
   Future<ConnectResult<C>> connect(ContextInternal context, Listener listener);
 
   /**
-   * Checks whether the connection is still valid.
-   *
-   * <p> A connection that is not valid is expired: the pool evicts it when it cleans up and
-   * closes it with {@link #close}. The notion of expiration belongs to the connector, e.g. a
-   * maximum lifetime or a broken connection.
-   *
-   * @param connection the connection to check
-   * @return whether the connection is valid or not
-   */
-  boolean isValid(C connection);
-
-  /**
    * Close a connection evicted by the pool.
    *
    * @param connection the connection to close

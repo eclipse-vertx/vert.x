@@ -17,7 +17,6 @@ import io.vertx.core.internal.VertxInternal;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -38,39 +37,6 @@ public interface ConnectionPool<C> {
       .build();
   };
 
-  static <C> ConnectionPool<C> pool(PoolConnector<C> connector, int[] maxSizes) {
-    return new SimpleConnectionPool<>(connector, maxSizes);
-  }
-
-  static <C> ConnectionPool<C> pool(PoolConnector<C> connector, int[] maxSizes, int maxWaiters) {
-    return new SimpleConnectionPool<>(connector, maxSizes, maxWaiters);
-  }
-
-  /**
-   * Set a {@code selector} function that decides the best connection to use.
-   *
-   * <p> The selector is called with the waiter and a list of candidate connections,
-   * the selector must return a connection with a positive {@link PoolConnection#available()}.
-   *
-   * <p>The selector can return {@code null} if no suitable connection is found. Then the pool will
-   * attempt to create a new connection or chose another available connection.
-   *
-   * @param selector the selector function
-   * @return a reference to this, so the API can be used fluently
-   */
-  ConnectionPool<C> connectionSelector(BiFunction<PoolWaiter<C>, List<PoolConnection<C>>, PoolConnection<C>> selector);
-
-  /**
-   * Set a function that provides an event-loop context out of the specified context. The pool will use the provider
-   * when an event-loop context is required for creating a new connection.
-   *
-   * <p> The default provider is {@link #EVENT_LOOP_CONTEXT_PROVIDER}.
-   *
-   * @param contextProvider the provider to be used by the pool
-   * @return a reference to this, so the API can be used fluently
-   */
-  ConnectionPool<C> contextProvider(Function<ContextInternal, ContextInternal> contextProvider);
-
   /**
    * Refresh the pool: check and perform the maintenance tasks to do, this method
    * should be called periodically. Depending on the granularity of the period,
@@ -80,37 +46,21 @@ public interface ConnectionPool<C> {
 
   /**
    * Acquire a connection from the pool.
+   * <p> The {@code timeout} must be positive: when the acquisition remains pending after the
+   * timeout, the pool removes the waiter from the wait queue and signals
+   * {@link PoolWaiter.Listener#onDequeue} with {@code timeout}, nothing else. The timeout is
+   * checked when the pool executes, deadlines might be passed.
    *
    * @param context the context
    * @param kind the connection kind wanted which is an index in the max size array provided when constructing the pool
+   * @param timeout the acquisition timeout
    */
-  void acquire(ContextInternal context, int kind, Completable<Lease<C>> handler);
+  void acquire(ContextInternal context, int kind, Duration timeout, Completable<Lease<C>> handler);
 
   /**
-   * Acquire a connection from the pool.
-   *
-   * @param context the context
-   * @param listener the waiter event listener
-   * @param kind the connection kind wanted which is an index in the max size array provided when constructing the pool
+   * Like {@link #acquire(ContextInternal, int, Duration, Completable)} with a waiter event {@code listener}.
    */
-  void acquire(ContextInternal context, PoolWaiter.Listener<C> listener, int kind, Completable<Lease<C>> handler);
-
-  /**
-   * Like {@link #acquire(ContextInternal, int, Completable)} with a timeout: when the acquisition
-   * remains pending after the timeout, the pool removes the waiter from the wait queue and signals
-   * {@link PoolWaiter.Listener#onDequeue} with {@code timeout}, nothing else. The timeout is checked
-   * when the pool executes, deadlines might be passed. The default implementation ignores the timeout.
-   */
-  default void acquire(ContextInternal context, int kind, Duration timeout, Completable<Lease<C>> handler) {
-    acquire(context, kind, handler);
-  }
-
-  /**
-   * Like {@link #acquire(ContextInternal, PoolWaiter.Listener, int, Completable)} with a timeout.
-   */
-  default void acquire(ContextInternal context, PoolWaiter.Listener<C> listener, int kind, Duration timeout, Completable<Lease<C>> handler) {
-    acquire(context, listener, kind, handler);
-  }
+  void acquire(ContextInternal context, PoolWaiter.Listener<C> listener, int kind, Duration timeout, Completable<Lease<C>> handler);
 
   /**
    * Cancel a waiter.
