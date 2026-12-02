@@ -33,7 +33,7 @@ import io.vertx.core.internal.streams.WriteResult;
 import io.vertx.core.internal.VertxInternal;
 import io.vertx.core.internal.buffer.BufferInternal;
 import io.vertx.core.internal.concurrent.InboundMessageQueue;
-import io.vertx.core.http.impl.SafeContentDecoder;
+import io.vertx.core.http.impl.ContentDecoderHandler;
 import io.vertx.core.internal.http.ContentDecoder;
 import io.vertx.core.internal.http.ContentEncoder;
 import io.vertx.core.internal.http.FlowController;
@@ -90,8 +90,7 @@ abstract class DefaultHttp2Stream<S extends DefaultHttp2Stream<S>> implements Ht
   private Handler<Void> drainHandler;
 
   // Content
-  private ContentDecoder<?> contentDecoder;
-  private boolean contentStarted;
+  private final ContentDecoderHandler contentHandler;
 
   DefaultHttp2Stream(Http2Connection connection, ContextInternal context) {
     this(-1, connection, context, true);
@@ -102,6 +101,7 @@ abstract class DefaultHttp2Stream<S extends DefaultHttp2Stream<S>> implements Ht
     this.vertx = context.owner();
     this.context = context;
     this.id = id_;
+    this.contentHandler = new ContentDecoderHandler(context, this);
     this.inboundQueue = new ContentQueue(connection, context);
     this.priority = HttpUtils.DEFAULT_STREAM_PRIORITY;
     this.writable = writable;
@@ -284,35 +284,7 @@ abstract class DefaultHttp2Stream<S extends DefaultHttp2Stream<S>> implements Ht
 
   @Override
   public <T> Future<T> contentDecoder(ContentDecoder<T> decoder) {
-    if (contentStarted) {
-      throw new IllegalStateException("Content has already started");
-    }
-    ContentDecoder<?> previous = contentDecoder;
-    Future<T> result;
-    if (decoder != null) {
-      SafeContentDecoder<T> safeDecoder = new SafeContentDecoder<>(decoder, context);
-      safeDecoder.init(this);
-      contentDecoder = safeDecoder;
-      result = safeDecoder.future();
-    } else {
-      contentDecoder = null;
-      result = context.succeededFuture();
-    }
-    if (previous != null) {
-      previous.handleClose(HttpUtils.STREAM_CLOSED_EXCEPTION);
-    }
-    return result;
-  }
-
-  private ContentDecoder<?> currentDecoder() {
-    if (!contentStarted) {
-      contentStarted = true;
-      if (contentDecoder == null) {
-        contentDecoder = ContentDecoder.NULL;
-        contentDecoder.init(this);
-      }
-    }
-    return contentDecoder;
+    return contentHandler.replace(decoder);
   }
 
   public final long id() {
@@ -559,7 +531,7 @@ abstract class DefaultHttp2Stream<S extends DefaultHttp2Stream<S>> implements Ht
   }
 
   private void handleData(ByteBuf buf) {
-    context.dispatch(buf, currentDecoder());
+    contentHandler.handle(buf);
   }
 
   public S customFrameHandler(Handler<HttpFrame> handler) {
@@ -600,13 +572,7 @@ abstract class DefaultHttp2Stream<S extends DefaultHttp2Stream<S>> implements Ht
         handler.handle(trailers);
       }
     }
-    ContentDecoder<?> decoder = currentDecoder();
-    ContextInternal prev = context.beginDispatch();
-    try {
-      decoder.handleEnd();
-    } finally {
-      context.endDispatch(prev);
-    }
+    contentHandler.handleEnd();
   }
 
   public S resetHandler(Handler<Long> handler) {
@@ -737,25 +703,16 @@ abstract class DefaultHttp2Stream<S extends DefaultHttp2Stream<S>> implements Ht
 
     @Override
     protected void handleConsumerClosed() {
-      ContentDecoder<?> decoder = currentDecoder();
-      ContextInternal prev = context.beginDispatch();
-      try {
+      if (trailers == null) {
         Throwable cause;
-        if (trailers == null) {
-          if (reset != -1L) {
-            cause = new StreamResetException(reset);
-          } else if (failure != null) {
-            cause = failure;
-          } else {
-            cause = HttpUtils.STREAM_CLOSED_EXCEPTION;
-          }
-          contentDecoder = ContentDecoder.NULL;
+        if (reset != -1L) {
+          cause = new StreamResetException(reset);
+        } else if (failure != null) {
+          cause = failure;
         } else {
-          cause = null;
+          cause = HttpUtils.STREAM_CLOSED_EXCEPTION;
         }
-        decoder.handleClose(cause);
-      } finally {
-        context.endDispatch(prev);
+        contentHandler.handleClose(cause);
       }
     }
   }

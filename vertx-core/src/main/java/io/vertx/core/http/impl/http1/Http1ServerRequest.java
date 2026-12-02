@@ -31,7 +31,7 @@ import io.vertx.core.http.impl.headers.HeadersAdaptor;
 import io.vertx.core.http.impl.headers.Http1xHeaders;
 import io.vertx.core.internal.ContextInternal;
 import io.vertx.core.internal.PromiseInternal;
-import io.vertx.core.http.impl.SafeContentDecoder;
+import io.vertx.core.http.impl.ContentDecoderHandler;
 import io.vertx.core.internal.http.ContentDecoder;
 import io.vertx.core.internal.http.FlowController;
 import io.vertx.core.net.HostAndPort;
@@ -88,9 +88,7 @@ public class Http1ServerRequest extends HttpServerRequestBase implements io.vert
   private MultiMap attributes;
   private boolean expectMultipart;
   private FormDecoder formDecoder;
-  private ContentDecoder<?> contentDecoder;
-  private boolean contentStarted;
-  private boolean decoderClosed;
+  private final ContentDecoderHandler contentHandler;
   private boolean trailersReceived;
   private MultiMap trailers;
 
@@ -99,6 +97,7 @@ public class Http1ServerRequest extends HttpServerRequestBase implements io.vert
     this.conn = conn;
     this.context = context;
     this.request = request;
+    this.contentHandler = new ContentDecoderHandler(context, this);
   }
 
   private InboundMessageQueue<ByteBuf> queue() {
@@ -566,7 +565,7 @@ public class Http1ServerRequest extends HttpServerRequestBase implements io.vert
     int index = chunk.readerIndex();
     int length = chunk.readableBytes();
     bytesRead += length;
-    context.dispatch(chunk, currentDecoder());
+    contentHandler.handle(chunk);
     HttpEventHandler handler = eventHandler;
     if (handler != null) {
       handler.handleChunk(BufferInternal.buffer(VertxByteBufAllocator.DEFAULT.heapBuffer(length).writeBytes(chunk, index, length)));
@@ -578,17 +577,7 @@ public class Http1ServerRequest extends HttpServerRequestBase implements io.vert
     if (METRICS_ENABLED) {
       reportRequestComplete();
     }
-    ContentDecoder<?> decoder = currentDecoder();
-    ContextInternal prev = context.beginDispatch();
-    try {
-      decoder.handleEnd();
-      if (!decoderClosed) {
-        decoderClosed = true;
-        decoder.handleClose(null);
-      }
-    } finally {
-      context.endDispatch(prev);
-    }
+    contentHandler.handleEnd();
     response.requestEnded = true;
     // If there have been uploads then we let the last one call the end handler once any fileuploads are complete
     HttpEventHandler handler = eventHandler;
@@ -609,35 +598,7 @@ public class Http1ServerRequest extends HttpServerRequestBase implements io.vert
 
   @Override
   public <T> Future<T> contentDecoder(ContentDecoder<T> decoder) {
-    if (contentStarted) {
-      throw new IllegalStateException("Content has already started");
-    }
-    ContentDecoder<?> previous = contentDecoder;
-    Future<T> result;
-    if (decoder != null) {
-      SafeContentDecoder<T> safeDecoder = new SafeContentDecoder<>(decoder, context);
-      safeDecoder.init(this);
-      contentDecoder = safeDecoder;
-      result = safeDecoder.future();
-    } else {
-      contentDecoder = null;
-      result = context.succeededFuture();
-    }
-    if (previous != null) {
-      previous.handleClose(HttpUtils.STREAM_CLOSED_EXCEPTION);
-    }
-    return result;
-  }
-
-  private ContentDecoder<?> currentDecoder() {
-    if (!contentStarted) {
-      contentStarted = true;
-      if (contentDecoder == null) {
-        contentDecoder = ContentDecoder.NULL;
-        contentDecoder.init(this);
-      }
-    }
-    return contentDecoder;
+    return contentHandler.replace(decoder);
   }
 
   private void reportRequestBegin() {
@@ -693,19 +654,8 @@ public class Http1ServerRequest extends HttpServerRequestBase implements io.vert
     }
     onException(HttpUtils.CONNECTION_CLOSED_EXCEPTION);
     response.tryClose();
-    if (!decoderClosed) {
-      decoderClosed = true;
-      ContentDecoder<?> decoder = currentDecoder();
-      ContextInternal prev = context.beginDispatch();
-      try {
-        Throwable cause = trailersReceived ? null : HttpUtils.CONNECTION_CLOSED_EXCEPTION;
-        if (cause != null) {
-          contentDecoder = ContentDecoder.NULL;
-        }
-        decoder.handleClose(cause);
-      } finally {
-        context.endDispatch(prev);
-      }
+    if (!trailersReceived) {
+      contentHandler.handleClose(HttpUtils.CONNECTION_CLOSED_EXCEPTION);
     }
   }
 
