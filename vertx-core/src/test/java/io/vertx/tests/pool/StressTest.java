@@ -11,6 +11,7 @@
 
 package io.vertx.tests.pool;
 
+import java.time.Duration;
 import io.vertx.core.*;
 import io.vertx.core.internal.ContextInternal;
 import io.vertx.core.internal.pool.ConnectResult;
@@ -28,6 +29,8 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 public class StressTest extends VertxTestBase {
 
+  static final Duration TIMEOUT = Duration.ofMinutes(10);
+
   protected <C> ConnectionPool<C> pool(PoolConnector<C> connector, int[] maxSizes, int maxWaiters) {
     return ConnectionPool.pool(connector, maxSizes, maxWaiters);
   }
@@ -42,7 +45,7 @@ public class StressTest extends VertxTestBase {
 
     void getConnection(FakeWaiter waiter) {
       pool
-        .acquire(waiter.context, 0, (res, err) -> {
+        .acquire(waiter.context, 0, TIMEOUT, (res, err) -> {
           if (err == null) {
             waiter.handleConnection(res);
           } else {

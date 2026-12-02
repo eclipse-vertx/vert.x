@@ -449,7 +449,7 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
       while (current != null) {
         PoolWaiter<C> waiter = current;
         current = waiters.next(current);
-        if (waiter.deadlineNanos != 0 && roundNanos - waiter.deadlineNanos >= 0) {
+        if (roundNanos - waiter.deadlineNanos >= 0) {
           waiters.remove(waiter);
           boolean dequeued = waiter.queued;
           Task task = new Task() {
@@ -943,6 +943,11 @@ public class DefaultConnectionPool<C> implements ConnectionPool<C> {
 
   @Override
   public void acquire(ContextInternal context, PoolWaiter.Listener<C> listener, int kind, Duration timeout, Completable<Lease<C>> handler) {
+    if (timeout == null || timeout.isZero() || timeout.isNegative()) {
+      Future<Lease<C>> fut = context.failedFuture(new IllegalArgumentException("A positive acquire timeout is required: every pool waiter has a deadline"));
+      fut.onComplete(handler);
+      return;
+    }
     execute(new Acquire<>(context, listener, capacityFactors[kind], timeout, handler));
   }
 

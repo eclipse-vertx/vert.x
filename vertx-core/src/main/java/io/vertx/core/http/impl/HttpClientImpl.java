@@ -57,11 +57,14 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
   private final ResourceManager<EndpointKey, SharedHttpClientConnectionGroup> resourceManager;
   private final Function<HttpClientResponse, Future<RequestOptions>> redirectHandler;
   private long timerID;
+  private final long refreshPeriod;
   private final Function<ContextInternal, ContextInternal> contextProvider;
   private final long maxLifetime;
   private final HttpClientTransport tcpTransport;
   private final HttpClientTransport quicTransport;
   private final HttpClientTransport defaultTransport;
+  private final long tcpConnectTimeout;
+  private final long quicConnectTimeout;
   private final EndpointResolverInternal resolver;
   private final OriginResolver<Object> originEndpoints;
   private final EndpointResolverInternal originResolver;
@@ -100,7 +103,9 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
                  ClientSSLOptions sslOptions,
                  Handler<HttpConnection> connectHandler,
                  HttpClientTransport tcpTransport,
-                 HttpClientTransport quicTransport) {
+                 HttpClientTransport quicTransport,
+                 long tcpConnectTimeout,
+                 long quicConnectTimeout) {
     super(vertx, httpMetrics, defaultProxyOptions, nonProxyHosts);
 
     if (sslOptions != null) {
@@ -109,8 +114,16 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
 
     boolean resolveAll = loadBalancer != null;
 
+    if (tcpTransport != null && tcpConnectTimeout <= 0L) {
+      throw new IllegalArgumentException("The connect timeout must be positive: it is the default acquisition timeout of the pool");
+    }
+    if (quicTransport != null && quicConnectTimeout <= 0L) {
+      throw new IllegalArgumentException("The connect timeout must be positive: it is the default acquisition timeout of the pool");
+    }
     this.tcpTransport = tcpTransport;
     this.quicTransport = quicTransport;
+    this.tcpConnectTimeout = tcpConnectTimeout;
+    this.quicConnectTimeout = quicConnectTimeout;
     this.defaultTransport = tcpTransport != null ? tcpTransport : quicTransport;
     this.originEndpoints = new OriginResolver<>(vertx, resolveAll, this);
     this.resolver = (EndpointResolverInternal) resolver;
@@ -145,11 +158,14 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
       this.contextProvider = ConnectionPool.EVENT_LOOP_CONTEXT_PROVIDER;
     }
 
-    // Init time
-    if (poolOptions.getCleanerPeriod() > 0) {
+    // The periodic refresh performs all the pool maintenance tasks: it reaps the expired connections
+    // and times out the expired connection waiters
+    Duration refreshPeriod = poolOptions.getRefreshPeriod();
+    this.refreshPeriod = refreshPeriod != null ? refreshPeriod.toMillis() : 0;
+    if (this.refreshPeriod > 0) {
       PoolChecker checker = new PoolChecker(this);
       ContextInternal timerContext = vertx.createEventLoopContext();
-      timerID = timerContext.setTimer(poolOptions.getCleanerPeriod(), checker);
+      timerID = timerContext.setTimer(this.refreshPeriod, checker);
     }
   }
 
@@ -184,7 +200,7 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
   protected void checkExpired(Handler<Long> checker) {
     synchronized (this) {
       if (!closeSequence.started()) {
-        timerID = vertx.setTimer(poolOptions.getCleanerPeriod(), checker);
+        timerID = vertx.setTimer(refreshPeriod, checker);
       }
     }
     originResolver.checkExpired();
@@ -457,6 +473,14 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
     return version == HttpVersion.HTTP_3 ? quicTransport : tcpTransport;
   }
 
+  private long connectTimeout(HttpVersion version, long timeout) {
+    if (timeout <= 0L) {
+      HttpClientTransport transport = version != null ? transport(version) : defaultTransport;
+      timeout = transport instanceof TcpHttpClientTransport ? tcpConnectTimeout : quicConnectTimeout;
+    }
+    return timeout;
+  }
+
   private Future<ConnectionRequest> acquireConnection(RequestOptions request, ContextInternal ctx) {
     HttpVersion version = request.getProtocolVersion();
     if (version != null && !versions.contains(version)) {
@@ -476,7 +500,7 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
         (SocketAddress) connectionRequest.server,
         connectionRequest.authority,
         connectionRequest.proxyOptions,
-        group -> connectionRequest.acquire(group.requestConnection(connectionRequest.ctx, connectionRequest.connectTimeout), null, null));
+        group -> connectionRequest.acquire(group.requestConnection(connectionRequest.ctx, connectTimeout(connectionRequest.version, connectionRequest.connectTimeout)), null, null));
     } else {
       PromiseInternal<Endpoint> promise = vertx.promise();
       connectionRequest.endpointResolver.lookupEndpoint(connectionRequest.address, promise);
@@ -496,7 +520,7 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
             serverAddress,
             authority,
             null,
-            group -> connectionRequest.acquire(group.requestConnection(connectionRequest.ctx, connectionRequest.connectTimeout), selection.server, selection.alternative));
+            group -> connectionRequest.acquire(group.requestConnection(connectionRequest.ctx, connectTimeout(selectedVersion, connectionRequest.connectTimeout)), selection.server, selection.alternative));
         });
     }
   }

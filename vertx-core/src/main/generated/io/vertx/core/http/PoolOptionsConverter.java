@@ -42,6 +42,11 @@ public class PoolOptionsConverter {
             obj.setCleanerPeriod(((Number)member.getValue()).intValue());
           }
           break;
+        case "refreshPeriod":
+          if (member.getValue() instanceof Number) {
+            obj.setRefreshPeriod(java.time.Duration.of(((Number)member.getValue()).longValue(), java.time.temporal.ChronoUnit.MILLIS));
+          }
+          break;
         case "eventLoopSize":
           if (member.getValue() instanceof Number) {
             obj.setEventLoopSize(((Number)member.getValue()).intValue());
@@ -69,6 +74,9 @@ public class PoolOptionsConverter {
     }
     json.put("maxLifetime", obj.getMaxLifetime());
     json.put("cleanerPeriod", obj.getCleanerPeriod());
+    if (obj.getRefreshPeriod() != null) {
+      json.put("refreshPeriod", obj.getRefreshPeriod().toMillis());
+    }
     json.put("eventLoopSize", obj.getEventLoopSize());
     json.put("maxWaitQueueSize", obj.getMaxWaitQueueSize());
   }

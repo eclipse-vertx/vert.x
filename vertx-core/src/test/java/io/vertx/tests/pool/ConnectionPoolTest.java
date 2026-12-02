@@ -10,6 +10,7 @@
  */
 package io.vertx.tests.pool;
 
+import java.time.Duration;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
@@ -35,6 +36,8 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 public class ConnectionPoolTest extends VertxTestBase {
+
+  static final Duration TIMEOUT = Duration.ofMinutes(10);
 
   VertxInternal vertx;
 
@@ -63,7 +66,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 10 }, 10);
     Connection expected = new Connection();
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       Assert.assertSame(expected, lease.get());
       Assert.assertEquals(0, pool.requests());
       testComplete();
@@ -83,7 +86,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     Connection expected = new Connection();
     CountDownLatch latch = new CountDownLatch(1);
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         lease.recycle();
         latch.countDown();
       }));
@@ -91,7 +94,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     Assert.assertSame(context.nettyEventLoop(), request.context.nettyEventLoop());
     request.connect(expected, 0);
     TestUtils.awaitLatch(latch);
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         Assert.assertSame(expected, lease.get());
         testComplete();
       }));
@@ -104,7 +107,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 10 }, 10);
     Connection expected1 = new Connection();
-    Future<Lease<Connection>> fut = Future.future(p -> pool.acquire(context, 0, p));
+    Future<Lease<Connection>> fut = Future.future(p -> pool.acquire(context, 0, TIMEOUT, p));
     ConnectionRequest request1 = mgr.assertRequest();
     request1.connect(expected1, 0);
     CountDownLatch latch = new CountDownLatch(1);
@@ -115,7 +118,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     }));
     TestUtils.awaitLatch(latch);
     Connection expected2 = new Connection();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         Assert.assertSame(expected2, lease.get());
         testComplete();
       }));
@@ -132,13 +135,13 @@ public class ConnectionPoolTest extends VertxTestBase {
     Connection expected = new Connection();
     CountDownLatch latch = new CountDownLatch(1);
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(conn -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(conn -> {
         latch.countDown();
       }));
     ConnectionRequest request = mgr.assertRequest();
     request.concurrency(2).connect(expected, 0);
     TestUtils.awaitLatch(latch);
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         Assert.assertSame(lease.get(), expected);
         testComplete();
       }));
@@ -152,14 +155,14 @@ public class ConnectionPoolTest extends VertxTestBase {
     ContextInternal ctx = vertx.createEventLoopContext();
     Connection conn1 = new Connection();
     CountDownLatch l1 = new CountDownLatch(1);
-    pool.acquire(ctx, 0, TestUtils.onSuccess2(lease -> l1.countDown()));
+    pool.acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> l1.countDown()));
     CountDownLatch l2 = new CountDownLatch(1);
     pool
-      .acquire(ctx, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         l2.countDown();
       }));
     CountDownLatch l3 = new CountDownLatch(1);
-    pool.acquire(ctx, 0, TestUtils.onSuccess2(lease -> l3.countDown()));
+    pool.acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> l3.countDown()));
     ConnectionRequest request = mgr.assertRequest();
     request.connect(conn1, 0);
     TestUtils.awaitLatch(l1);
@@ -178,12 +181,12 @@ public class ConnectionPoolTest extends VertxTestBase {
     Connection expected = new Connection();
     AtomicInteger seq = new AtomicInteger();
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         Assert.assertSame(lease.get(), expected);
         Assert.assertEquals(0, seq.getAndIncrement());
       }));
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         Assert.assertSame(lease.get(), expected);
         Assert.assertEquals(1, seq.getAndIncrement());
         testComplete();
@@ -201,12 +204,12 @@ public class ConnectionPoolTest extends VertxTestBase {
     Connection expected = new Connection();
     AtomicInteger seq = new AtomicInteger();
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         Assert.assertSame(lease.get(), expected);
         Assert.assertEquals(1, seq.getAndIncrement());
       }));
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         Assert.assertSame(lease.get(), expected);
         Assert.assertEquals(2, seq.getAndIncrement());
         testComplete();
@@ -228,7 +231,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     for (int i = 0;i < 3;i++) {
       int expectedSeq = i + 1;
       pool
-        .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+        .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
           Assert.assertSame(lease.get(), expected);
           Assert.assertEquals(expectedSeq, seq.getAndIncrement());
           if (expectedSeq == 3) {
@@ -253,17 +256,17 @@ public class ConnectionPoolTest extends VertxTestBase {
     CountDownLatch l2 = new CountDownLatch(1);
     Lease<Connection>[] leases = new Lease[3];
     pool
-      .acquire(ctx, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         leases[0] = lease;
         l1.countDown();
       }));
     pool
-      .acquire(ctx, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         leases[1] = lease;
         l1.countDown();
       }));
     pool
-      .acquire(ctx, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         leases[2] = lease;
         l2.countDown();
       }));
@@ -289,14 +292,14 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
     Connection expected = new Connection();
     CompletableFuture<Lease<Connection>> latch = new CompletableFuture<>();
-    pool.acquire(ctx1, 0, TestUtils.onSuccess2(latch::complete));
+    pool.acquire(ctx1, 0, TIMEOUT, TestUtils.onSuccess2(latch::complete));
     ConnectionRequest request = mgr.assertRequest();
     request.connect(expected, 0);
     Lease<Connection> lease1 = latch.get(10, TimeUnit.SECONDS);
     AtomicBoolean recycled = new AtomicBoolean();
     ContextInternal ctx2 = vertx.createEventLoopContext();
     pool
-      .acquire(ctx2, 0, TestUtils.onSuccess2(lease2 -> {
+      .acquire(ctx2, 0, TIMEOUT, TestUtils.onSuccess2(lease2 -> {
         Assert.assertSame(ctx1.nettyEventLoop(), ((ContextInternal) Vertx.currentContext()).nettyEventLoop());
         Assert.assertTrue(recycled.get());
         testComplete();
@@ -314,7 +317,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 }, 1);
     Connection conn = new Connection();
     CompletableFuture<Lease<Connection>> latch = new CompletableFuture<>();
-    pool.acquire(ctx1, 0, TestUtils.onSuccess2(latch::complete));
+    pool.acquire(ctx1, 0, TIMEOUT, TestUtils.onSuccess2(latch::complete));
     ConnectionRequest request = mgr.assertRequest();
     request.connect(conn, 0);
     latch.get(10, TimeUnit.SECONDS);
@@ -330,10 +333,10 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 2 }, 2);
     Connection conn1 = new Connection();
     CompletableFuture<Lease<Connection>> latch1 = new CompletableFuture<>();
-    pool.acquire(ctx, 0, TestUtils.onSuccess2(latch1::complete));
+    pool.acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(latch1::complete));
     Connection conn2 = new Connection();
     CompletableFuture<Lease<Connection>> latch2 = new CompletableFuture<>();
-    pool.acquire(ctx, 0, TestUtils.onSuccess2(latch2::complete));
+    pool.acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(latch2::complete));
     ConnectionRequest request1 = mgr.assertRequest();
     request1.connect(conn1, 0);
     ConnectionRequest request2 = mgr.assertRequest();
@@ -352,7 +355,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     Connection connection1 = new Connection();
     CompletableFuture<Lease<Connection>> latch = new CompletableFuture<>();
     pool
-      .acquire(ctx1, 0, TestUtils.onSuccess2(latch::complete));
+      .acquire(ctx1, 0, TIMEOUT, TestUtils.onSuccess2(latch::complete));
     ConnectionRequest request1 = mgr.assertRequest();
     request1.connect(connection1, 0);
     Lease<Connection> lease1 = latch.get(10, TimeUnit.SECONDS);
@@ -361,7 +364,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     Connection conn2 = new Connection();
     ContextInternal ctx2 = vertx.createEventLoopContext();
     pool
-      .acquire(ctx2, 0, TestUtils.onSuccess2(lease2 -> {
+      .acquire(ctx2, 0, TIMEOUT, TestUtils.onSuccess2(lease2 -> {
         Assert.assertSame(ctx2.nettyEventLoop(), ((ContextInternal) Vertx.currentContext()).nettyEventLoop());
         Assert.assertTrue(evicted.get());
         Assert.assertSame(conn2, lease2.get());
@@ -384,13 +387,13 @@ public class ConnectionPoolTest extends VertxTestBase {
     CountDownLatch latch = new CountDownLatch(1);
     ContextInternal ctx1 = vertx.createEventLoopContext();
     pool
-      .acquire(ctx1, 0, TestUtils.onFailure2(cause -> {
+      .acquire(ctx1, 0, TIMEOUT, TestUtils.onFailure2(cause -> {
         Assert.assertSame(failure, cause);
         Assert.assertEquals(1, pool.requests());
         latch.countDown();
       }));
     ContextInternal ctx2 = vertx.createEventLoopContext();
-    pool.acquire(ctx2, 1, TestUtils.onSuccess2(lease -> {
+    pool.acquire(ctx2, 1, TIMEOUT, TestUtils.onSuccess2(lease -> {
         Assert.assertSame(expected, lease.get());
         testComplete();
       }));
@@ -439,7 +442,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     for (int i = 0;i < num;i++) {
       Connection expected = new Connection();
       pool
-        .acquire(ctx, 0, TestUtils.onSuccess2(lease -> {
+        .acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
           Assert.assertSame(expected, lease.get());
           leases.add(lease);
           latch.countDown();
@@ -474,7 +477,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ContextInternal ctx = vertx.createEventLoopContext();
     CountDownLatch latch1 = new CountDownLatch(1);
     pool
-      .acquire(ctx, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         lease.recycle();
         latch1.countDown();
       }));
@@ -498,7 +501,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     CountDownLatch latch2 = new CountDownLatch(1);
     CountDownLatch latch3 = new CountDownLatch(1);
     pool
-      .acquire(ctx, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         lease.recycle();
         latch1.countDown();
       }));
@@ -510,7 +513,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     pool.evict(candidate -> {
       Assert.assertSame(candidate, conn1);
       pool
-        .acquire(ctx, 0, TestUtils.onSuccess2(lease -> {
+        .acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
           Connection c2 = lease.get();
           Assert.assertSame(conn2, c2);
           latch3.countDown();
@@ -530,7 +533,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 }, 5);
     ContextInternal ctx = vertx.createEventLoopContext();
-    pool.acquire(ctx, 0, (res, err) -> {});
+    pool.acquire(ctx, 0, TIMEOUT, (res, err) -> {});
     mgr.assertRequest();
     pool
       .evict(c -> {
@@ -547,7 +550,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     Connection expected = new Connection();
     CompletableFuture<Lease<Connection>> latch = new CompletableFuture<>();
     ContextInternal ctx1 = vertx.createEventLoopContext();
-    pool.acquire(ctx1, 0, TestUtils.onSuccess2(latch::complete));
+    pool.acquire(ctx1, 0, TIMEOUT, TestUtils.onSuccess2(latch::complete));
     ConnectionRequest request = mgr.assertRequest();
     request.connect(expected, 0);
     Lease<Connection> lease = latch.get();
@@ -564,7 +567,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     Connection expected = new Connection();
     CompletableFuture<Lease<Connection>> latch = new CompletableFuture<>();
     ContextInternal ctx1 = vertx.createEventLoopContext();
-    pool.acquire(ctx1, 0, TestUtils.onSuccess2(latch::complete));
+    pool.acquire(ctx1, 0, TIMEOUT, TestUtils.onSuccess2(latch::complete));
     ConnectionRequest request = mgr.assertRequest();
     request.connect(expected, 0);
     Lease<Connection> lease = latch.get();
@@ -583,10 +586,10 @@ public class ConnectionPoolTest extends VertxTestBase {
     ContextInternal ctx = vertx.createEventLoopContext();
     for (int i = 0;i < (5);i++) {
       pool
-        .acquire(ctx, 0, (res, err) -> Assert.fail());
+        .acquire(ctx, 0, TIMEOUT, (res, err) -> Assert.fail());
     }
     pool
-      .acquire(ctx, 0, TestUtils.onFailure2(err -> {
+      .acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> {
         Assert.assertTrue(err instanceof ConnectionPoolTooBusyException);
         testComplete();
       }));
@@ -600,14 +603,14 @@ public class ConnectionPoolTest extends VertxTestBase {
     ContextInternal ctx = vertx.createEventLoopContext();
     CountDownLatch latch = new CountDownLatch(5);
     for (int i = 0;i < 5;i++) {
-      pool.acquire(ctx, 0, TestUtils.onSuccess2(lease -> latch.countDown()));
+      pool.acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> latch.countDown()));
       Connection conn = new Connection();
       mgr.assertRequest().connect(conn, 0);
     }
     TestUtils.awaitLatch(latch);
     Assert.assertEquals(10, pool.capacity());
     pool
-      .acquire(ctx, 1, TestUtils.onSuccess2(lease -> {
+      .acquire(ctx, 1, TIMEOUT, TestUtils.onSuccess2(lease -> {
 
       }));
     Assert.assertEquals(1, pool.waiters());
@@ -622,7 +625,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ContextInternal ctx = vertx.createEventLoopContext();
     CountDownLatch latch = new CountDownLatch(5);
     for (int i = 0;i < 5;i++) {
-      pool.acquire(ctx, 0, TestUtils.onSuccess2(lease -> latch.countDown()));
+      pool.acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> latch.countDown()));
     }
     // The back-end establishes connections of the heavier kind: the pool temporarily exceeds
     // its maximum capacity, this is accepted
@@ -633,7 +636,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     Assert.assertEquals(5, pool.size());
     Assert.assertEquals(25, pool.capacity());
     // Nothing is created while the pool is over capacity: the next acquisition waits
-    pool.acquire(ctx, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
     }));
     Assert.assertEquals(1, pool.waiters());
     Assert.assertEquals(0, pool.requests());
@@ -646,11 +649,11 @@ public class ConnectionPoolTest extends VertxTestBase {
     ContextInternal ctx = vertx.createEventLoopContext();
     Connection conn1 = new Connection();
     pool
-      .acquire(ctx, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(ctx, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       }));
     waitFor(3);
-    pool.acquire(ctx, 0, TestUtils.onFailure2(err -> complete()));
-    pool.acquire(ctx, 0, TestUtils.onFailure2(err -> complete()));
+    pool.acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> complete()));
+    pool.acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> complete()));
     mgr.assertRequest().connect(conn1, 0);
     mgr.assertRequest();
     pool
@@ -697,7 +700,7 @@ public class ConnectionPoolTest extends VertxTestBase {
       public void onEnqueue(PoolWaiter<Connection> waiter) {
         waiterFut.complete(waiter);
       }
-    }, 0, (res, err) -> {});
+    }, 0, TIMEOUT, (res, err) -> {});
     PoolWaiter<Connection> waiter = waiterFut.get(20, TimeUnit.SECONDS);
     ConnectionRequest request = mgr.assertRequest();
     CountDownLatch latch = new CountDownLatch(1);
@@ -707,7 +710,7 @@ public class ConnectionPoolTest extends VertxTestBase {
       }));
     TestUtils.awaitLatch(latch);
     pool.evict(c -> true, TestUtils.onFailure2(err -> complete()));
-    pool.acquire(ctx, 0, TestUtils.onFailure2(err -> complete()));
+    pool.acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> complete()));
     pool.cancel(waiter, TestUtils.onFailure2(err -> complete()));
     request.connect(new Connection(), 0);
     await();
@@ -718,7 +721,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
     ContextInternal context = vertx.createEventLoopContext();
-    pool.acquire(context, 0, TestUtils.onSuccess2(Lease::recycle));
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(Lease::recycle));
     Connection expected = new Connection();
     ConnectionRequest request = mgr.assertRequest();
     request.connect(expected, 0);
@@ -742,7 +745,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     TestUtils.awaitLatch(latch1);
     AtomicBoolean closed = new AtomicBoolean();
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         // Get not null closed connection
         Assert.assertNotNull(lease.get());
         Assert.assertTrue(closed.get());
@@ -770,7 +773,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ContextInternal ctx = vertx.createEventLoopContext();
     AtomicInteger acquired = new AtomicInteger();
     pool
-      .acquire(ctx, 0, (res, err) -> {
+      .acquire(ctx, 0, TIMEOUT, (res, err) -> {
         Assert.assertEquals(0, acquired.getAndIncrement());
       });
     Assert.assertEquals(1, pool.size());
@@ -804,14 +807,14 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 });
     CompletableFuture<PoolWaiter<Connection>> w = new CompletableFuture<>();
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       }));
     pool.acquire(context, new PoolWaiter.Listener<>() {
         @Override
         public void onEnqueue(PoolWaiter<Connection> waiter) {
           w.complete(waiter);
         }
-      }, 0, (res, err) -> Assert.fail());
+      }, 0, TIMEOUT, (res, err) -> Assert.fail());
     PoolWaiter<Connection> waiter = w.get(10, TimeUnit.SECONDS);
     pool
       .cancel(waiter, TestUtils.onSuccess2(removed1 -> {
@@ -860,7 +863,7 @@ public class ConnectionPoolTest extends VertxTestBase {
         public void onEnqueue(PoolWaiter<Connection> waiter) {
           waiterLatch.complete(waiter);
         }
-      }, 0, (res, err) -> Assert.fail());
+      }, 0, TIMEOUT, (res, err) -> Assert.fail());
     waiterLatch.get(10, TimeUnit.SECONDS);
     CountDownLatch enqueuedLatch = new CountDownLatch(extra);
     CountDownLatch recycledLatch = new CountDownLatch(extra);
@@ -870,7 +873,7 @@ public class ConnectionPoolTest extends VertxTestBase {
           public void onEnqueue(PoolWaiter<Connection> waiter) {
             enqueuedLatch.countDown();
           }
-        }, 0, TestUtils.onSuccess2(conn -> {
+        }, 0, TIMEOUT, TestUtils.onSuccess2(conn -> {
           conn.recycle();
           recycledLatch.countDown();
         }));
@@ -894,7 +897,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     CountDownLatch doneLatch = new CountDownLatch(extra);
     for (int i = 0;i < extra;i++) {
       pool
-        .acquire(context, 0, TestUtils.onSuccess2(conn -> {
+        .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(conn -> {
           doneLatch.countDown();
           conn.recycle();
         }));
@@ -928,7 +931,7 @@ public class ConnectionPoolTest extends VertxTestBase {
         public void onEnqueue(PoolWaiter<Connection> waiter) {
           w.complete(waiter);
         }
-      }, 0, (res, err) -> {
+      }, 0, TIMEOUT, (res, err) -> {
         latch.countDown();
       });
     w.get(10, TimeUnit.SECONDS);
@@ -957,7 +960,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     // Step 1: Acquire and establish a connection
     CountDownLatch connectedLatch = new CountDownLatch(1);
     AtomicReference<Lease<Connection>> leaseRef = new AtomicReference<>();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       leaseRef.set(lease);
       connectedLatch.countDown();
     }));
@@ -971,7 +974,7 @@ public class ConnectionPoolTest extends VertxTestBase {
       public void onEnqueue(PoolWaiter<Connection> waiter) {
         waiterFut.complete(waiter);
       }
-    }, 0, (res, err) -> {
+    }, 0, TIMEOUT, (res, err) -> {
     });
     PoolWaiter<Connection> waiter = waiterFut.get(10, TimeUnit.SECONDS);
     Assert.assertEquals(1, pool.waiters());
@@ -995,7 +998,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 2 });
     CountDownLatch latch1 = new CountDownLatch(1);
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         lease.recycle();
         latch1.countDown();
       }));
@@ -1013,7 +1016,7 @@ public class ConnectionPoolTest extends VertxTestBase {
       return pooled;
     });
     pool
-      .acquire(context, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         testComplete();
       }));
     await();
@@ -1026,7 +1029,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 10 }, 10);
     CountDownLatch latch1 = new CountDownLatch(1);
     pool
-      .acquire(context1, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context1, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         lease.recycle();
         latch1.countDown();
       }));
@@ -1037,7 +1040,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     TestUtils.awaitLatch(latch1);
     CountDownLatch latch2 = new CountDownLatch(1);
     pool
-      .acquire(context1, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context1, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         Assert.assertEquals(expected, lease.get());
         lease.recycle();
         latch2.countDown();
@@ -1051,7 +1054,7 @@ public class ConnectionPoolTest extends VertxTestBase {
       .withClassLoader(context1.classLoader())
       .build();
     pool
-      .acquire(context2, 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context2, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
         Assert.assertEquals(expected, lease.get());
         lease.recycle();
         latch3.countDown();
@@ -1065,7 +1068,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 10 }, 10);
     pool
-      .acquire(context.duplicate(), 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context.duplicate(), 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       }));
     Assert.assertEquals(1, pool.requests());
     ConnectionRequest request = mgr.assertRequest();
@@ -1078,7 +1081,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 10 }, 10);
     pool
-      .acquire(context.duplicate(), 0, TestUtils.onSuccess2(lease -> {
+      .acquire(context.duplicate(), 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       }));
     Assert.assertEquals(1, pool.requests());
     ConnectionRequest request = mgr.assertRequest();
@@ -1107,7 +1110,7 @@ public class ConnectionPoolTest extends VertxTestBase {
               int num = seq.getAndIncrement();
               ref
                 .get()
-                .acquire(ctx, 0, TestUtils.onFailure2(err -> {
+                .acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> {
                   res.add(num);
                   latch.countDown();
                 }));
@@ -1128,7 +1131,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     ctx.runOnContext(v -> {
       int num = seq.getAndIncrement();
       pool
-        .acquire(ctx, 0, TestUtils.onFailure2(err -> {
+        .acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> {
           res.add(num);
           latch.countDown();
         }));
@@ -1157,13 +1160,13 @@ public class ConnectionPoolTest extends VertxTestBase {
           if (val == 0) {
             ref1
               .get()
-              .acquire(ctx, 0, TestUtils.onFailure2(err -> {
+              .acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> {
               res.add(1);
               latch.countDown();
             }));
             ref2
               .get()
-              .acquire(ctx, 0, TestUtils.onFailure2(err -> {
+              .acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> {
                 res.add(2);
                 latch.countDown();
               }));
@@ -1189,13 +1192,13 @@ public class ConnectionPoolTest extends VertxTestBase {
           if (val == 0) {
             ref2
               .get()
-              .acquire(ctx, 0, TestUtils.onFailure2(err -> {
+              .acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> {
                 res.add(3);
                 latch.countDown();
               }));
             ref1
               .get()
-              .acquire(ctx, 0, TestUtils.onFailure2(err -> {
+              .acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> {
                 res.add(4);
                 latch.countDown();
               }));
@@ -1212,7 +1215,7 @@ public class ConnectionPoolTest extends VertxTestBase {
     }, new int[]{1}, 2);
     ref1.set(pool1);
     ref2.set(pool2);
-    pool1.acquire(ctx, 0, TestUtils.onFailure2(err -> res.add(0)));
+    pool1.acquire(ctx, 0, TIMEOUT, TestUtils.onFailure2(err -> res.add(0)));
     TestUtils.awaitLatch(latch);
 //    assertEquals(Arrays.asList(0, 2, 1, 3, 4), res);
   }
@@ -1267,10 +1270,10 @@ public class ConnectionPoolTest extends VertxTestBase {
     ConnectionManager mgr = new ConnectionManager();
     ConnectionPool<Connection> pool = pool(mgr, new int[] { 1 }, 0);
     Connection expected = new Connection();
-    pool.acquire(context, 0, TestUtils.onSuccess2(lease -> {
+    pool.acquire(context, 0, TIMEOUT, TestUtils.onSuccess2(lease -> {
       Assert.assertSame(expected, lease.get());
       // The pool is full and waiting is not permitted
-      pool.acquire(context, 0, TestUtils.onFailure2(err -> {
+      pool.acquire(context, 0, TIMEOUT, TestUtils.onFailure2(err -> {
         Assert.assertTrue(err instanceof ConnectionPoolTooBusyException);
         testComplete();
       }));

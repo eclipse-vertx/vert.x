@@ -132,7 +132,7 @@ public class HttpClientResolverTest {
       .await();
 
     HttpClientConfig clientConfig = new HttpClientConfig().setResolverConfig(new ClientResolverConfig().setKeepAliveTimeout(Duration.ofMillis(50)));
-    HttpClient client = vertx.createHttpClient(clientConfig, new PoolOptions().setCleanerPeriod(50));
+    HttpClient client = vertx.createHttpClient(clientConfig, new PoolOptions().setRefreshPeriod(Duration.ofMillis(50)));
 
     // Create a connection to the server first (warm-up) before
     // we test the origin resolver
@@ -187,7 +187,7 @@ public class HttpClientResolverTest {
         .await();
 
       HttpClientConfig clientConfig = new HttpClientConfig().setResolverConfig(new ClientResolverConfig().setMaxKeepAlive(Duration.ofMillis(500)));
-      HttpClient client = vertx.createHttpClient(clientConfig, new PoolOptions().setCleanerPeriod(10));
+      HttpClient client = vertx.createHttpClient(clientConfig, new PoolOptions().setRefreshPeriod(Duration.ofMillis(10)));
       long now = System.currentTimeMillis();
       while (true) {
         assertTrue((System.currentTimeMillis() - now) < 20_000);

@@ -15,6 +15,7 @@ import io.vertx.codegen.json.annotations.JsonGen;
 import io.vertx.core.impl.Arguments;
 import io.vertx.core.json.JsonObject;
 
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -58,8 +59,16 @@ public class PoolOptions {
 
   /**
    * Default pool cleaner period = 1000 ms (1 second)
+   *
+   * @deprecated the pool cleaner period is unused, superseded by {@link #DEFAULT_REFRESH_PERIOD}
    */
+  @Deprecated
   public static final int DEFAULT_POOL_CLEANER_PERIOD = 1000;
+
+  /**
+   * Default pool refresh period = 100 ms
+   */
+  public static final Duration DEFAULT_REFRESH_PERIOD = Duration.ofMillis(100);
 
   /**
    * Default pool event loop size = 0 (reuse current event-loop)
@@ -72,6 +81,7 @@ public class PoolOptions {
   private int maxLifetime;
   private TimeUnit maxLifetimeUnit;
   private int cleanerPeriod;
+  private Duration refreshPeriod;
   private int eventLoopSize;
   private int maxWaitQueueSize;
 
@@ -85,6 +95,7 @@ public class PoolOptions {
     maxLifetime = DEFAULT_MAXIMUM_LIFETIME;
     maxLifetimeUnit = DEFAULT_MAXIMUM_LIFETIME_TIME_UNIT;
     cleanerPeriod = DEFAULT_POOL_CLEANER_PERIOD;
+    refreshPeriod = DEFAULT_REFRESH_PERIOD;
     eventLoopSize = DEFAULT_POOL_EVENT_LOOP_SIZE;
     maxWaitQueueSize = DEFAULT_MAX_WAIT_QUEUE_SIZE;
   }
@@ -101,6 +112,7 @@ public class PoolOptions {
     this.maxLifetime = other.maxLifetime;
     this.maxLifetimeUnit = other.maxLifetimeUnit;
     this.cleanerPeriod = other.cleanerPeriod;
+    this.refreshPeriod = other.refreshPeriod;
     this.eventLoopSize = other.eventLoopSize;
     this.maxWaitQueueSize = other.maxWaitQueueSize;
   }
@@ -224,20 +236,50 @@ public class PoolOptions {
 
   /**
    * @return the connection pool cleaner period in ms.
+   *
+   * @deprecated the pool cleaner period is unused, superseded by {@link #getRefreshPeriod()}
    */
+  @Deprecated
   public int getCleanerPeriod() {
     return cleanerPeriod;
   }
 
   /**
-   * Set the connection pool cleaner period in milli seconds, a non positive value disables expiration checks and connections
-   * will remain in the pool until they are closed.
+   * Set the connection pool cleaner period in milli seconds.
    *
    * @param cleanerPeriod the pool cleaner period
    * @return a reference to this, so the API can be used fluently
+   *
+   * @deprecated the pool cleaner period is unused, superseded by {@link #setRefreshPeriod(Duration)}
    */
+  @Deprecated
   public PoolOptions setCleanerPeriod(int cleanerPeriod) {
     this.cleanerPeriod = cleanerPeriod;
+    return this;
+  }
+
+  /**
+   * @return the connection pool refresh period
+   */
+  public Duration getRefreshPeriod() {
+    return refreshPeriod;
+  }
+
+  /**
+   * Set the connection pool refresh period, the period must be positive.
+   * <p/>
+   * The pool is refreshed periodically to perform its maintenance tasks: connections that exceeded their keep alive
+   * timeout or maximum lifetime are closed and expired connection acquisitions are timed out. The refresh period
+   * bounds the resolution of the connect timeout.
+   *
+   * @param refreshPeriod the pool refresh period
+   * @return a reference to this, so the API can be used fluently
+   */
+  public PoolOptions setRefreshPeriod(Duration refreshPeriod) {
+    if (refreshPeriod == null || refreshPeriod.isZero() || refreshPeriod.isNegative()) {
+      throw new IllegalArgumentException("refreshPeriod must be > 0");
+    }
+    this.refreshPeriod = refreshPeriod;
     return this;
   }
 

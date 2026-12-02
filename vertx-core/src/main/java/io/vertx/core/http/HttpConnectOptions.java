@@ -275,9 +275,12 @@ public class HttpConnectOptions {
    * Sets the amount of time after which, if the request is not obtained from the client within the timeout period,
    * the {@code Future<HttpClientRequest>} obtained from the client is failed with a {@link java.util.concurrent.TimeoutException}.
    *
-   * Note this is not related to the TCP {@link HttpClientOptions#setConnectTimeout(int)} option, when a request is made against
-   * a pooled HTTP client, the timeout applies to the duration to obtain a connection from the pool to serve the request, the timeout
-   * might fire because the server does not respond in time or the pool is too busy to serve a request.
+   * Note this is distinct from the transport connect timeout ({@link HttpClientConfig#setConnectTimeout}), when a request is made
+   * against a pooled HTTP client, the timeout applies to the duration to obtain a connection from the pool to serve the request, the
+   * timeout might fire because the server does not respond in time or the pool is too busy to serve a request.
+   *
+   * When the timeout is not set, it defaults to the connect timeout of the transport being connected to, so that every
+   * request waits a bounded amount of time for a connection.
    *
    * @param timeout the amount of time in milliseconds.
    * @return a reference to this, so the API can be used fluently

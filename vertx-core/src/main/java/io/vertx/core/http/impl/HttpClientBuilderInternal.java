@@ -227,7 +227,9 @@ public final class HttpClientBuilderInternal implements HttpClientBuilder {
       HttpClientOptions options) {
       super(vertx, resolver, redirectHandler, httpMetrics, poolOptions, defaultProxyOptions, nonProxyHosts, loadBalancer,
         followAlternativeServices, resolverKeepAlive, resolverMaxTtl, verifyHost, validateUri, defaultSsl, defaultHost, defaultPort,
-        maxRedirects, maxRedirectBufferSize, versions, sslOptions, connectHandler, tcpTransport, quicTransport);
+        maxRedirects, maxRedirectBufferSize, versions, sslOptions, connectHandler, tcpTransport, quicTransport,
+        config.getTcpConfig().getConnectTimeout() != null ? config.getTcpConfig().getConnectTimeout().toMillis() : 0L,
+        config.getQuicConfig().getConnectTimeout() != null ? config.getQuicConfig().getConnectTimeout().toMillis() : 0L);
       this.config = config;
       this.options = options;
     }

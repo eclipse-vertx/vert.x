@@ -6353,4 +6353,31 @@ public class Http1xTest extends HttpTest {
     tracking.future().await();
     return request;
   }
+
+  @Test
+  public void testDisabledConnectTimeoutRejected() {
+    // A disabled transport connect timeout cannot default the pool acquisition timeout: the
+    // pooled client creation fails
+    assertThatThrownBy(() -> vertx.createHttpClient(new HttpClientOptions().setConnectTimeout(0)))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  public void testConnectTimeoutDefaultsToTransportConnectTimeout() throws Exception {
+    server.requestHandler(req -> {
+      // Hold the connection: the next request waits
+    });
+    startServer(testAddress);
+    client = vertx.createHttpClient(new HttpClientOptions().setConnectTimeout(200), new PoolOptions().setHttp1MaxSize(1));
+    client.request(new RequestOptions(requestOptions)).compose(HttpClientRequest::send);
+    // A request without connect timeout gets the transport connect timeout as acquisition
+    // deadline
+    long begin = System.currentTimeMillis();
+    assertThat(client.request(new RequestOptions(requestOptions)))
+      .isFailure()
+      .asInstanceOf(java.util.concurrent.TimeoutException.class)
+      .compose(cause -> System.currentTimeMillis() - begin >= 200 ? Future.succeededFuture()
+        : Future.failedFuture(new AssertionError("The acquisition failed before the default timeout")))
+      .await();
+  }
 }
