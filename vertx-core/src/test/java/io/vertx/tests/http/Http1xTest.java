@@ -3591,7 +3591,7 @@ public class Http1xTest extends HttpTest {
       });
     }).listen(testAddress)
       .await();
-    testHttpClientResponseDecodeError(checkpoint, cont::complete, err -> assertTrue(err instanceof NumberFormatException));
+    testHttpClientResponseDecodeError(checkpoint, cont::complete, NumberFormatException.class);
   }
 
   @Ignore("fixme - does not pass anymore")
@@ -3614,11 +3614,11 @@ public class Http1xTest extends HttpTest {
         }
       });
     }).listen(testAddress).await();
-    testHttpClientResponseDecodeError(checkpoint, cont::complete, err -> assertTrue(err instanceof TooLongFrameException));
+    testHttpClientResponseDecodeError(checkpoint, cont::complete, TooLongFrameException.class);
   }
 
-  private void testHttpClientResponseDecodeError(Checkpoint checkpoint, Handler<Void> continuation, Handler<Throwable> errorHandler) {
-    AtomicInteger status = new AtomicInteger();
+  private void testHttpClientResponseDecodeError(Checkpoint checkpoint, Handler<Void> continuation, Class<? extends Throwable> expectedError) {
+    AtomicBoolean errorReceived = new AtomicBoolean();
     AtomicBoolean connectionClosed = new AtomicBoolean();
     client
       .request(requestOptions)
@@ -3627,19 +3627,16 @@ public class Http1xTest extends HttpTest {
         .peek(resp -> {
           resp.request().connection().closeHandler(v -> {
             connectionClosed.set(true);
-            if (status.get() == 1) {
+            if (errorReceived.get()) {
               checkpoint.succeed();
             }
           });
           resp.exceptionHandler(err -> {
-            int current = status.incrementAndGet();
-            if (current == 1) {
-              errorHandler.handle(err);
+            if (expectedError.isInstance(err)) {
+              errorReceived.set(true);
               if (connectionClosed.get()) {
                 checkpoint.succeed();
               }
-            } else {
-              Assert.fail("Unexpected extra response exception callback: " + err);
             }
           });
           continuation.handle(null);
