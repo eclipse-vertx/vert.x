@@ -91,7 +91,7 @@ public class EndpointResolverTest extends VertxTestBase {
   }
 
   @Test
-  public void testRefresh() {
+  public void testRefresh() throws Exception {
     FakeRegistration registration = fakeResolver.registerAddress("example.com", List.of(addr1));
     EndpointResolverImpl<FakeState, FakeAddress, FakeServerEndpoint> resolver = new EndpointResolverImpl<>((VertxInternal) vertx,
       fakeResolver, LoadBalancer.ROUND_ROBIN, Duration.ofSeconds(5), Duration.ofMillis(10));
@@ -99,11 +99,11 @@ public class EndpointResolverTest extends VertxTestBase {
     fakeResolver.registerAddress("example.com", List.of(addr1, addr2));
     endpoint = resolver.resolveEndpoint(new FakeAddress("example.com")).await();
     assertEquals(2, endpoint.servers().size());
-    assertWaitUntil(() -> {
-      resolver.checkExpired();
-      return resolver.size() == 0;
-    }, 1000);
     assertNull(registration.state());
+    // Reaching max keep alive refreshes the endpoint instead of evicting it
+    Thread.sleep(50);
+    resolver.checkExpired();
+    assertEquals(1, resolver.size());
   }
 
   @Test

@@ -45,6 +45,25 @@ public class ResourceManagerTest extends VertxTestBase {
     public abstract Resource acquire();
   }
 
+  static class TrackedResource extends ManagedResource {
+    boolean disposed;
+    boolean closed;
+    void retain() {
+      incRefCount();
+    }
+    void release() {
+      decRefCount();
+    }
+    @Override
+    protected void cleanup() {
+      disposed = true;
+    }
+    @Override
+    protected void handleClose() {
+      closed = true;
+    }
+  }
+
   @Test
   public void testAcquireSuccess() {
     testAcquire(true);
@@ -115,6 +134,70 @@ public class ResourceManagerTest extends VertxTestBase {
     assertSame(expected2, res);
     res = mgr.withResource(TEST_KEY, failer, Function.identity(), extractor);
     assertSame(expected2, res);
+  }
+
+  @Test
+  public void testReplace() {
+    ResourceManager<Object, TrackedResource> mgr = new ResourceManager<>();
+    TrackedResource r1 = new TrackedResource();
+    TrackedResource r2 = new TrackedResource();
+    Function<Object, TrackedResource> failer = key -> {
+      throw new UnsupportedOperationException();
+    };
+    assertSame(r1, mgr.withResource(TEST_KEY, key -> {
+      r1.retain();
+      return r1;
+    }, Function.identity(), (resource, created) -> resource));
+    r2.retain();
+    assertTrue(mgr.replace(TEST_KEY, r1, r2));
+    assertEquals(1, mgr.size());
+    // Disposing the replaced resource does not remove the replacement
+    r1.release();
+    assertTrue(r1.disposed);
+    assertEquals(1, mgr.size());
+    assertSame(r2, mgr.withResource(TEST_KEY, failer, Function.identity(), (resource, created) -> resource));
+    // The replacement cleaner removes it
+    r2.release();
+    assertTrue(r2.disposed);
+    assertEquals(0, mgr.size());
+  }
+
+  @Test
+  public void testReplaceMismatch() {
+    ResourceManager<Object, TrackedResource> mgr = new ResourceManager<>();
+    TrackedResource r1 = new TrackedResource();
+    TrackedResource r2 = new TrackedResource();
+    TrackedResource r3 = new TrackedResource();
+    Function<Object, TrackedResource> failer = key -> {
+      throw new UnsupportedOperationException();
+    };
+    assertSame(r1, mgr.withResource(TEST_KEY, key -> {
+      r1.retain();
+      return r1;
+    }, Function.identity(), (resource, created) -> resource));
+    r3.retain();
+    assertFalse(mgr.replace(TEST_KEY, r2, r3));
+    assertSame(r1, mgr.withResource(TEST_KEY, failer, Function.identity(), (resource, created) -> resource));
+    // Disposing the rejected replacement leaves the mapping intact
+    r3.release();
+    assertTrue(r3.disposed);
+    assertEquals(1, mgr.size());
+  }
+
+  @Test
+  public void testReplaceAfterClose() {
+    ResourceManager<Object, TrackedResource> mgr = new ResourceManager<>();
+    TrackedResource r1 = new TrackedResource();
+    TrackedResource r2 = new TrackedResource();
+    assertSame(r1, mgr.withResource(TEST_KEY, key -> {
+      r1.retain();
+      return r1;
+    }, Function.identity(), (resource, created) -> resource));
+    mgr.close();
+    assertTrue(r1.closed);
+    r2.retain();
+    assertTrue(mgr.replace(TEST_KEY, r1, r2));
+    assertTrue(r2.closed);
   }
 
   @Test

@@ -26,7 +26,7 @@ import io.vertx.core.spi.endpoint.EndpointBuilder;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
@@ -137,8 +137,10 @@ public class EndpointResolverImpl<S, A extends Address, N> implements EndpointRe
 
   private class ManagedEndpoint extends ManagedResource {
 
+    private static final int ST_ACTIVE = 0, ST_REFRESHING = 1, ST_DISPOSED = 2;
+
     private final Future<EndpointImpl> endpoint;
-    private final AtomicBoolean disposed = new AtomicBoolean();
+    private final AtomicInteger state = new AtomicInteger();
 
     public ManagedEndpoint(Future<EndpointImpl> endpoint) {
       super();
@@ -155,15 +157,30 @@ public class EndpointResolverImpl<S, A extends Address, N> implements EndpointRe
     @Override
     protected void checkExpired() {
       long now = System.currentTimeMillis();
-      if (endpoint.succeeded()
-      && (((now - endpoint.result().creationTimestamp) >= maxKeepAlive.toMillis()) ||
-        (now - endpoint.result().lastAccessed.get() >= keepAliveTimeout.toMillis()))) {
-        evict();
+      if (endpoint.succeeded()) {
+        EndpointImpl value = endpoint.result();
+        if (now - value.lastAccessed.get() >= keepAliveTimeout.toMillis()) {
+          evict();
+        } else if (now - value.creationTimestamp >= maxKeepAlive.toMillis() && state.compareAndSet(ST_ACTIVE, ST_REFRESHING)) {
+          resolve(value.address).onComplete(ar -> {
+            if (ar.succeeded()) {
+              ManagedEndpoint fresh = new ManagedEndpoint(Future.succeededFuture(ar.result()));
+              fresh.incRefCount();
+              if (endpointManager.replace(value.address, this, fresh)) {
+                evict();
+              } else {
+                fresh.evict();
+              }
+            } else {
+              evict();
+            }
+          });
+        }
       }
     }
 
     void evict() {
-      if (disposed.compareAndSet(false, true)) {
+      if (state.getAndSet(ST_DISPOSED) != ST_DISPOSED) {
         decRefCount();
       }
     }
