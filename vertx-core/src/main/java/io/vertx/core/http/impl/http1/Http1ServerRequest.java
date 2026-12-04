@@ -552,7 +552,7 @@ public class Http1ServerRequest extends HttpServerRequestBase implements io.vert
   @Override
   public Future<Buffer> body() {
     checkEnded();
-    return eventHandler(true).body();
+    return eventHandler(true).body(headers());
   }
 
   @Override
@@ -568,7 +568,7 @@ public class Http1ServerRequest extends HttpServerRequestBase implements io.vert
     contentHandler.handle(chunk);
     HttpEventHandler handler = eventHandler;
     if (handler != null) {
-      handler.handleChunk(BufferInternal.buffer(VertxByteBufAllocator.DEFAULT.heapBuffer(length).writeBytes(chunk, index, length)));
+      handler.handleChunk(chunk, index, length);
     }
   }
 
