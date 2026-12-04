@@ -44,7 +44,7 @@ public interface AddressResolverProvider {
       Logger logger = LoggerFactory.getLogger(AddressResolverProvider.class);
       logger.info("Using the default address resolver as the dns resolver could not be loaded");
     }
-    return new DefaultAddressResolverProvider();
+    return new DefaultAddressResolverProvider((VertxInternal) vertx);
   }
 
   AddressResolverGroup<InetSocketAddress> resolver(AddressResolverOptions options);
