@@ -211,4 +211,62 @@ public class HttpClientResolverTest {
       dnsServer.stop();
     }
   }
+
+  @Test
+  public void testOriginExpirationDoesNotDisruptSteadyTraffic() throws Exception {
+
+    MockDnsServer dnsServer = new MockDnsServer();
+    dnsServer.store(question -> {
+      try {
+        Thread.sleep(1_000);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      return List.of(MockDnsServer.a("vertx.io", 0, "127.0.0.1"));
+    });
+    dnsServer.start();
+
+    Vertx vertx = Vertx.vertx(new VertxOptions()
+      .setAddressResolverOptions(new AddressResolverOptions()
+        .setServers(List.of("127.0.0.1:" + MockDnsServer.PORT))));
+
+    try {
+      vertx
+        .createHttpServer()
+        .requestHandler(request -> request.response().end())
+        .listen(DEFAULT_HTTP_PORT, "127.0.0.1")
+        .await();
+
+      HttpClientConfig clientConfig = new HttpClientConfig()
+        .setResolverConfig(new ClientResolverConfig().setMaxKeepAlive(Duration.ofMillis(500)));
+      HttpClient client = vertx.createHttpClient(clientConfig, new PoolOptions().setCleanerPeriod(10));
+
+      client
+        .request(GET, DEFAULT_HTTP_PORT, "vertx.io", "/")
+        .compose(r -> r
+          .send()
+          .expecting(HttpResponseExpectation.SC_OK)
+          .compose(HttpClientResponse::end))
+        .await();
+
+      long maxDelay = 0;
+      long now = System.currentTimeMillis();
+      while (System.currentTimeMillis() - now < 3_000) {
+        long t = System.currentTimeMillis();
+        client
+          .request(GET, DEFAULT_HTTP_PORT, "vertx.io", "/")
+          .compose(r -> r
+            .send()
+            .expecting(HttpResponseExpectation.SC_OK)
+            .compose(HttpClientResponse::end))
+          .await();
+        maxDelay = Math.max(maxDelay, System.currentTimeMillis() - t);
+      }
+
+      assertTrue("Request delayed " + maxDelay + " ms by origin re-resolution", maxDelay < 500);
+    } finally {
+      vertx.close().await();
+      dnsServer.stop();
+    }
+  }
 }

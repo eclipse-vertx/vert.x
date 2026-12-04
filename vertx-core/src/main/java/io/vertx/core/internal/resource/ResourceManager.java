@@ -100,6 +100,29 @@ public class ResourceManager<K, R extends ManagedResource> {
   }
 
   /**
+   * Replace the resource mapped to {@code key} by {@code replacement}, when {@code expected} is still the mapped resource.
+   *
+   * @param key the resource key
+   * @param expected the resource assumed to be mapped
+   * @param replacement the replacing resource
+   * @return whether the replacement happened
+   */
+  public boolean replace(K key, R expected, R replacement) {
+    replacement.cleaner = () -> resources.remove(key, replacement);
+    if (resources.replace(key, expected, replacement)) {
+      // Resource inserted concurrently with shutdown/close might not have been visited
+      int st = status.get();
+      if (st == ST_CLOSED) {
+        replacement.close();
+      } else if (st == ST_SHUTDOWN) {
+        replacement.shutdown();
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * Get a resource resolved by {@code key}
    *
    * @param key the resource key
