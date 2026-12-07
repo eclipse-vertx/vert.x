@@ -236,6 +236,7 @@ public class Http1xServerConnection extends Http1xConnectionBase<ServerWebSocket
       responseInProgress = null;
       DecoderResult result = request.decoderResult();
       if (result.isSuccess()) {
+        keepAlive &= request.response().keepAlive();
         if (keepAlive) {
           Http1xServerRequest next = request.next();
           if (next != null) {
