@@ -234,6 +234,10 @@ public class Http1xServerConnection extends Http1xConnectionBase<ServerWebSocket
       }
       Http1xServerRequest request = responseInProgress;
       responseInProgress = null;
+      if (request.response().closeConnection) {
+        // An HTTP/1.0 response without content-length ends when the connection closes
+        keepAlive = false;
+      }
       DecoderResult result = request.decoderResult();
       if (result.isSuccess()) {
         if (keepAlive) {

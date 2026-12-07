@@ -70,6 +70,7 @@ public class Http1xServerResponse implements HttpServerResponse, HttpResponse {
   private HttpResponseStatus status;
   private final HttpVersion version;
   private final boolean keepAlive;
+  boolean closeConnection;
   private final boolean head;
   private final Object requestMetric;
 
@@ -452,7 +453,7 @@ public class Http1xServerResponse implements HttpServerResponse, HttpResponse {
         endHandler.handle(null);
       }
       conn.responseComplete();
-      if (!keepAlive) {
+      if (!keepAlive || closeConnection) {
         closed = true;
       }
     }
@@ -734,11 +735,6 @@ public class Http1xServerResponse implements HttpServerResponse, HttpResponse {
   }
 
   private void prepareHeaders(long contentLength) {
-    if (version == HttpVersion.HTTP_1_0 && keepAlive) {
-      headers.set(HttpHeaders.CONNECTION, HttpHeaders.KEEP_ALIVE);
-    } else if (version == HttpVersion.HTTP_1_1 && !keepAlive) {
-      headers.set(HttpHeaders.CONNECTION, HttpHeaders.CLOSE);
-    }
     if (head || status == HttpResponseStatus.NOT_MODIFIED) {
       // For HEAD request or NOT_MODIFIED response
       // don't set automatically the content-length
@@ -749,6 +745,16 @@ public class Http1xServerResponse implements HttpServerResponse, HttpResponse {
       if (contentLength >= 0 && !headers.contains(HttpHeaders.CONTENT_LENGTH) && !headers.contains(HttpHeaders.TRANSFER_ENCODING)) {
         headers.set(HttpHeaders.CONTENT_LENGTH, HttpUtils.positiveLongToString(contentLength));
       }
+      if (version == HttpVersion.HTTP_1_0 && keepAlive && !headers.contains(HttpHeaders.CONTENT_LENGTH) && !headers.contains(HttpHeaders.TRANSFER_ENCODING)) {
+        // HTTP/1.0 has no chunked encoding, without a content-length the client
+        // can only find the end of the body when the connection is closed
+        closeConnection = true;
+      }
+    }
+    if (version == HttpVersion.HTTP_1_0 && keepAlive && !closeConnection) {
+      headers.set(HttpHeaders.CONNECTION, HttpHeaders.KEEP_ALIVE);
+    } else if (version == HttpVersion.HTTP_1_1 && !keepAlive) {
+      headers.set(HttpHeaders.CONNECTION, HttpHeaders.CLOSE);
     }
     if (headersEndHandler != null) {
       headersEndHandler.handle(null);
