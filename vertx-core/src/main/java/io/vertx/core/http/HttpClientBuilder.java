@@ -111,6 +111,9 @@ public interface HttpClientBuilder {
   /**
    * Configure the client to use a load balancer.
    *
+   * <p> When a host name resolves to several addresses, the load balancer selects the address used by each request.
+   * Without a load balancer, the client uses the first address returned by the name resolver.
+   *
    * @param loadBalancer the load balancer
    */
   @GenIgnore(GenIgnore.PERMITTED_TYPE)
