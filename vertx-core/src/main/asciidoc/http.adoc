@@ -1756,6 +1756,10 @@ WARNING: QUIC clients do not yet support compression
 
 By default, when the client resolves a hostname to a list of several IP addresses, the client uses the first returned IP address.
 
+NOTE: Vert.x 5.0 resolved the hostname each time the client opened a connection, so connections could end up on different
+addresses depending on the DNS server and the resolver. Since Vert.x 5.1 the hostname is resolved once per endpoint and the
+client uses a single address. Configure a load balancer to spread connections across the resolved addresses.
+
 The http client can be configured to perform client side load balancing instead
 
 [source,$lang]
