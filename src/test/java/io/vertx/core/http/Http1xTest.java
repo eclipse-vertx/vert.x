@@ -4077,6 +4077,29 @@ public class Http1xTest extends HttpTest {
   }
 
   @Test
+  public void testHttp10KeepAliveChunkedResponseWithoutContentLength() throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp.setChunked(true);
+      resp.write("hello ");
+      resp.end("world\n");
+    });
+    startServer(testAddress);
+    NetClient netClient = vertx.createNetClient();
+    netClient.connect(testAddress).onComplete(onSuccess(so -> {
+      Buffer received = Buffer.buffer();
+      so.handler(received::appendBuffer);
+      so.closeHandler(v -> {
+        String response = received.toString();
+        assertTrue(response, response.endsWith("hello world\n"));
+        testComplete();
+      });
+      so.write("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n");
+    }));
+    await();
+  }
+
+  @Test
   public void testUnknownContentLengthIsSetToZeroWithHTTP_1_0() throws Exception {
     server.requestHandler(req -> {
       HttpServerResponse resp = req.response();

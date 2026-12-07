@@ -69,7 +69,7 @@ public class Http1xServerResponse implements HttpServerResponse, HttpResponse {
   private final ContextInternal context;
   private HttpResponseStatus status;
   private final HttpVersion version;
-  private final boolean keepAlive;
+  private boolean keepAlive;
   private final boolean head;
   private final Object requestMetric;
 
@@ -733,9 +733,17 @@ public class Http1xServerResponse implements HttpServerResponse, HttpResponse {
     }
   }
 
+  boolean keepAlive() {
+    return keepAlive;
+  }
+
   private void prepareHeaders(long contentLength) {
     if (version == HttpVersion.HTTP_1_0 && keepAlive) {
-      headers.set(HttpHeaders.CONNECTION, HttpHeaders.KEEP_ALIVE);
+      if (contentLength >= 0 || head || status == HttpResponseStatus.NOT_MODIFIED || headers.contains(HttpHeaders.CONTENT_LENGTH)) {
+        headers.set(HttpHeaders.CONNECTION, HttpHeaders.KEEP_ALIVE);
+      } else {
+        keepAlive = false;
+      }
     } else if (version == HttpVersion.HTTP_1_1 && !keepAlive) {
       headers.set(HttpHeaders.CONNECTION, HttpHeaders.CLOSE);
     }
