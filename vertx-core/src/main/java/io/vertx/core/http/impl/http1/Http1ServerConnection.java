@@ -89,6 +89,7 @@ public class Http1ServerConnection extends Http1Connection implements HttpServer
   private Http1ServerRequest requestInProgress;
   private Http1ServerRequest responseInProgress;
   private boolean wantClose;
+  private boolean closeAfterResponse;
   private Handler<HttpServerRequest> requestHandler;
   private Handler<HttpServerRequest> invalidRequestHandler;
   private boolean createStream;
@@ -306,7 +307,9 @@ public class Http1ServerConnection extends Http1Connection implements HttpServer
       responseInProgress = null;
       DecoderResult result = request.decoderResult();
       if (result.isSuccess()) {
-        if (requestInProgress == request) {
+        if (closeAfterResponse) {
+          closeInternal();
+        } else if (requestInProgress == request) {
           // Deferred
         } else {
           Http1ServerRequest next = request.next;
@@ -325,6 +328,11 @@ public class Http1ServerConnection extends Http1Connection implements HttpServer
     } else {
       eventLoop.execute(this::responseComplete);
     }
+  }
+
+  void closeAfterResponse() {
+    wantClose = true;
+    closeAfterResponse = true;
   }
 
   private void handleNext(Http1ServerRequest next) {

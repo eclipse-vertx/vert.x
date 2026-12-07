@@ -1843,6 +1843,55 @@ public class Http1xTest extends HttpTest {
   }
 
   @Test
+  public void testHttp10KeepAliveUnknownLengthResponseClosesConnection() throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse response = req.response();
+      response.setChunked(true);
+      response.write("hello ");
+      vertx.setTimer(1, id -> response.end("world\n"));
+    });
+    startServer(testAddress);
+    client = vertx.createHttpClient(new HttpClientOptions().setKeepAlive(true));
+    Buffer body = client.request(new RequestOptions(requestOptions).setProtocolVersion(HttpVersion.HTTP_1_0))
+      .compose(request -> request
+        .send()
+        .compose(response -> {
+          assertEquals("close", response.getHeader("Connection"));
+          return response.body();
+        }))
+      .timeout(5, TimeUnit.SECONDS)
+      .await();
+    assertEquals("hello world\n", body.toString());
+  }
+
+  @Test
+  public void testHttp10UnknownLengthResponseClosesBeforePipelinedResponse(Checkpoint checkpoint) throws Exception {
+    AtomicInteger requestCount = new AtomicInteger();
+    server.requestHandler(req -> {
+      requestCount.incrementAndGet();
+      HttpServerResponse response = req.response().setChunked(true);
+      vertx.setTimer(20, id -> {
+        response.write("hello ");
+        response.end("world");
+      });
+    });
+    startServer(testAddress);
+    NetClient client = vertx.createNetClient();
+    client.connect(testAddress).compose(socket -> {
+      Buffer response = Buffer.buffer();
+      socket.handler(response::appendBuffer);
+      socket.closeHandler(ignored -> {
+        assertEquals(1, requestCount.get());
+        assertTrue(response.toString().endsWith("hello world"));
+        checkpoint.succeed();
+      });
+      return socket.write("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n" +
+        "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n");
+    }).await();
+    checkpoint.awaitSuccess();
+  }
+
+  @Test
   public void testHttp10RequestNonKeepAliveConnectionClosed() throws Exception {
     server.requestHandler(req -> {
       assertEquals(HttpVersion.HTTP_1_0, req.version());

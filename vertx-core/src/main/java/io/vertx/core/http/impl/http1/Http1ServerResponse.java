@@ -597,7 +597,20 @@ public class Http1ServerResponse implements HttpServerResponseInternal, ContentE
   }
 
   private void prepareHeaders(long contentLength) {
-    if (version == HttpVersion.HTTP_1_0 && keepAlive) {
+    boolean closeAfterResponse = version == HttpVersion.HTTP_1_0
+      && keepAlive
+      && !head
+      && contentLength < 0
+      && !headers.contains(HttpHeaders.CONTENT_LENGTH)
+      && status.code() != 204
+      && status.code() != 205
+      && status.code() != 304
+      && status.codeClass() != HttpStatusClass.INFORMATIONAL
+      && !(request.method() == io.netty.handler.codec.http.HttpMethod.CONNECT && status.codeClass() == HttpStatusClass.SUCCESS);
+    if (closeAfterResponse) {
+      headers.set(HttpHeaders.CONNECTION, HttpHeaders.CLOSE);
+      conn.closeAfterResponse();
+    } else if (version == HttpVersion.HTTP_1_0 && keepAlive) {
       headers.set(HttpHeaders.CONNECTION, HttpHeaders.KEEP_ALIVE);
     } else if (version == HttpVersion.HTTP_1_1 && !keepAlive) {
       headers.set(HttpHeaders.CONNECTION, HttpHeaders.CLOSE);
