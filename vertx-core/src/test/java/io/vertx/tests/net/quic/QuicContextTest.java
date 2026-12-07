@@ -121,7 +121,8 @@ public class QuicContextTest extends VertxTestBase {
     QuicConnection connection = Future.<QuicConnection>future(p -> workerContext.runOnContext(v -> client.connect(SocketAddress.inetSocketAddress(9999, "localhost")).onComplete(p))).await();
 
     connection.datagramHandler(buff -> {
-      Assert.assertSame(workerContext, Vertx.currentContext());
+      Assert.assertNotSame(workerContext, Vertx.currentContext());
+      Assert.assertTrue(Vertx.currentContext().isEventLoopContext());
       testComplete();
     });
     connection.writeDatagram(Buffer.buffer("ping")).await();
