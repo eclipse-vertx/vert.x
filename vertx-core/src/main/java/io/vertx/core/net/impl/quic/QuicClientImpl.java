@@ -25,6 +25,8 @@ import io.netty.util.Attribute;
 import io.netty.util.AttributeKey;
 import io.vertx.core.Completable;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
+import io.vertx.core.ThreadingModel;
 import io.vertx.core.internal.ContextInternal;
 import io.vertx.core.internal.PromiseInternal;
 import io.vertx.core.internal.VertxInternal;
@@ -174,27 +176,40 @@ public class QuicClientImpl extends QuicEndpointImpl implements QuicClient {
                                          Duration connectTimeout,
                                          List<String> applicationProtocols,
                                          ClientSslContextProvider sslContextProvider) {
+    ContextInternal connectionContext;
+    if (context.threadingModel() == ThreadingModel.EVENT_LOOP && context.nettyEventLoop() == ch.eventLoop()) {
+      connectionContext = context;
+    } else {
+      connectionContext = vertx.contextBuilder()
+        .withEventLoop(ch.eventLoop())
+        .withClassLoader(context.classLoader())
+        .build();
+    }
+    Supplier<Future<QuicConnection>> connect = () -> {
+      PromiseInternal<QuicConnection> promise = context.promise();
+      connect_(ch, remoteAddress, resolvedAddress, qLogConfig, connectionContext, promise, connectTimeout, applicationProtocols, sslContextProvider);
+      return promise.future();
+    };
     int reconnectAttempts = config.getReconnectAttempts();
     if (reconnectAttempts == 0) {
-      return connect_(ch, remoteAddress, resolvedAddress, qLogConfig, context, connectTimeout, applicationProtocols, sslContextProvider);
+      return connect.get();
     } else {
-      Supplier<Future<QuicConnection>> connect = () -> connect_(ch, remoteAddress, resolvedAddress, qLogConfig, context, connectTimeout, applicationProtocols, sslContextProvider);
       PromiseInternal<QuicConnection> res = context.promise();
       ConnectRetry.connectWithRetries(log, connect, context, res, config.getReconnectInterval(), reconnectAttempts);
       return res.future();
     }
   }
 
-  private Future<QuicConnection> connect_(Channel ch,
-                                         SocketAddress remoteAddress,
-                                         java.net.SocketAddress resolvedAddress,
-                                         QLogConfig qLogConfig,
-                                         ContextInternal context,
-                                         Duration connectTimeout,
-                                         List<String> applicationProtocols,
-                                          ClientSslContextProvider sslContextProvider) {
+  private void connect_(Channel ch,
+                        SocketAddress remoteAddress,
+                        java.net.SocketAddress resolvedAddress,
+                        QLogConfig qLogConfig,
+                        ContextInternal connectionContext,
+                        Promise<QuicConnection> promise,
+                        Duration connectTimeout,
+                        List<String> applicationProtocols,
+                        ClientSslContextProvider sslContextProvider) {
     TransportMetrics<?> metrics = this.metrics;
-    PromiseInternal<QuicConnection> promise = context.promise();
     QuicChannelBootstrap bootstrap = QuicChannel.newBootstrap(ch)
       .attr(SSL_CONTEXT_PROVIDER_KEY, sslContextProvider)
       .attr(APPLICATION_PROTOCOLS_KEY, applicationProtocols)
@@ -209,7 +224,7 @@ public class QuicClientImpl extends QuicEndpointImpl implements QuicClient {
               promise.tryComplete(result);
             }
           };
-          QuicConnectionHandler handler = new QuicConnectionHandler(context, metrics, config.getIdleTimeout(),
+          QuicConnectionHandler handler = new QuicConnectionHandler(connectionContext, metrics, config.getIdleTimeout(),
             config.getReadIdleTimeout(), config.getWriteIdleTimeout(), activityLogging, config.getMaxStreamBidiRequests(),
             config.getMaxStreamUniRequests(), remoteAddress, false, adapter);
           ch.pipeline().addLast("handler", handler);
@@ -228,7 +243,6 @@ public class QuicClientImpl extends QuicEndpointImpl implements QuicClient {
         promise.tryFail(future.cause());
       }
     });
-    return promise.future();
   }
 
   @Override
