@@ -3706,6 +3706,31 @@ public class Http1xTest extends HttpTest {
   }
 
   @Test
+  public void testHttp10KeepAliveChunkedResponseWithoutContentLength() throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp.setChunked(true);
+      resp.write("hello ");
+      resp.end("world\n");
+    });
+    startServer(testAddress);
+    NetClient netClient = vertx.createNetClient();
+    NetSocket so = netClient.connect(testAddress).await();
+    Buffer received = Buffer.buffer();
+    Promise<Void> closed = Promise.promise();
+    so.handler(received::appendBuffer);
+    so.closeHandler(v -> closed.complete());
+    so.write("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n");
+    try {
+      closed.future().await(5, TimeUnit.SECONDS);
+    } catch (TimeoutException e) {
+      fail("Connection should have been closed to delimit the response body, received: " + received);
+    }
+    String response = received.toString();
+    assertTrue(response, response.endsWith("hello world\n"));
+  }
+
+  @Test
   @Ignore
   public void testPartialH2CAmbiguousRequest(Checkpoint checkpoint) throws Exception {
     server.requestHandler(req -> {

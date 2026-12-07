@@ -269,6 +269,10 @@ public class Http1ServerConnection extends Http1Connection implements HttpServer
     writeToChannel(new MessageWrite() {
       @Override
       public void write() {
+        if (msg instanceof HttpResponse) {
+          HttpResponse response = (HttpResponse) msg;
+          wantClose |= HTTP_1_0.equals(response.protocolVersion()) && !HttpUtil.isKeepAlive(response);
+        }
         Http1ServerConnection.this.unsafeWrite(msg, false, promise);
         if (msg.isEnded()) {
           responseComplete();
