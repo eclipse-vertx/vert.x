@@ -3799,6 +3799,30 @@ public class Http1xTest extends HttpTest {
   }
 
   @Test
+  public void testHttp10KeepAliveResponseWithoutContentLengthClosesConnection() throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp.setChunked(true);
+      resp.write("hello ");
+      resp.end("world");
+    });
+    startServer(testAddress);
+    NetClient client = vertx.createNetClient();
+    NetSocket so = client.connect(testAddress).await();
+    Buffer received = Buffer.buffer();
+    Promise<Void> closed = Promise.promise();
+    so.handler(received::appendBuffer);
+    so.closeHandler(v -> closed.complete());
+    so.write("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n");
+    closed.future().await(10, TimeUnit.SECONDS);
+    String response = received.toString();
+    assertTrue(response, response.startsWith("HTTP/1.0 200 OK\r\n"));
+    assertFalse(response, response.toLowerCase().contains("keep-alive"));
+    assertTrue(response, response.endsWith("\r\n\r\nhello world"));
+    client.close().await();
+  }
+
+  @Test
   @Ignore
   public void testPartialH2CAmbiguousRequest(Checkpoint checkpoint) throws Exception {
     server.requestHandler(req -> {

@@ -304,6 +304,8 @@ public class Http1ServerConnection extends Http1Connection implements HttpServer
       }
       Http1ServerRequest request = responseInProgress;
       responseInProgress = null;
+      // An HTTP/1.0 response without content-length ends when the connection closes
+      wantClose |= request.response().closeConnection;
       DecoderResult result = request.decoderResult();
       if (result.isSuccess()) {
         if (requestInProgress == request) {
