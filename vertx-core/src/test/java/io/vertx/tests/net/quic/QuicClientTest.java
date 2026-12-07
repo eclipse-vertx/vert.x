@@ -10,14 +10,21 @@
  */
 package io.vertx.tests.net.quic;
 
+import io.netty.channel.ChannelHandlerAdapter;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ConnectTimeoutException;
+import io.netty.handler.codec.quic.QuicStreamChannel;
 import io.netty.handler.timeout.IdleStateEvent;
 import io.netty.util.NetUtil;
 import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.VertxException;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.internal.ContextInternal;
+import io.vertx.core.internal.VertxInternal;
 import io.vertx.core.internal.net.NetSocketInternal;
+import io.vertx.core.internal.net.QuicConnectionInternal;
 import io.vertx.core.internal.net.QuicStreamInternal;
 import io.vertx.core.net.*;
 import io.vertx.test.core.TestUtils;
@@ -42,6 +49,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 public class QuicClientTest extends VertxTestBase {
 
@@ -726,5 +734,76 @@ public class QuicClientTest extends VertxTestBase {
     } catch (Exception expected) {
       Assert.assertEquals(ConnectTimeoutException.class, expected.getClass());
     }
+  }
+
+  /**
+   * Binds the client and returns a context bound to another event loop than the QUIC channels of the client.
+   */
+  private ContextInternal bindClientAndCreateOtherEventLoopContext() {
+    ContextInternal bindContext = ((VertxInternal) vertx).createEventLoopContext();
+    bindContext.<SocketAddress>future(p -> client.bind(SocketAddress.inetSocketAddress(0, "localhost")).onComplete(p)).await();
+    ContextInternal context;
+    do {
+      context = ((VertxInternal) vertx).createEventLoopContext();
+    } while (context.nettyEventLoop() == bindContext.nettyEventLoop());
+    return context;
+  }
+
+  private static ChannelInitializer<QuicStreamChannel> streamInitializer(Consumer<QuicStreamChannel> consumer, Runnable onInit) {
+    return new ChannelInitializer<>() {
+      @Override
+      protected void initChannel(QuicStreamChannel ch) {
+        onInit.run();
+        consumer.accept(ch);
+      }
+    };
+  }
+
+  /**
+   * Streams are opened on the channel event loop, not on the thread of the connection context.
+   */
+  @Test
+  public void testStreamOpenedOnChannelEventLoop() {
+    server.connectHandler(conn -> conn.streamHandler(stream -> stream.end()));
+    SocketAddress serverAddress = server.bind(SocketAddress.inetSocketAddress(0, "localhost")).await();
+    ContextInternal context = bindClientAndCreateOtherEventLoopContext();
+    QuicConnectionInternal conn = (QuicConnectionInternal) context.<QuicConnection>future(p -> client.connect(serverAddress).onComplete(p)).await();
+    // Peer stream limit known, the next stream is not queued
+    conn.openStream().await().end().await();
+    AtomicBoolean onEventLoop = new AtomicBoolean();
+    conn.openStream(context, true, consumer -> {
+      // Called synchronously by the thread opening the stream
+      onEventLoop.set(conn.channelHandlerContext().executor().inEventLoop());
+      return streamInitializer(consumer, () -> {});
+    }).await();
+    Assert.assertTrue(onEventLoop.get());
+  }
+
+  /**
+   * A handler added to the connection pipeline when the connection is handed out, is initialized before the first
+   * stream is opened.
+   *
+   * Without a delay on the channel event loop between the connection being handed out and the peer stream limit
+   * being known, this test passes even when the issue exists.
+   */
+  @Test
+  public void testStreamOpenedAfterHandlerAdded() {
+    server.connectHandler(conn -> conn.streamHandler(stream -> stream.end()));
+    SocketAddress serverAddress = server.bind(SocketAddress.inetSocketAddress(0, "localhost")).await();
+    ContextInternal context = bindClientAndCreateOtherEventLoopContext();
+    AtomicBoolean handlerAdded = new AtomicBoolean();
+    AtomicBoolean handlerAddedOnStreamInit = new AtomicBoolean();
+    context.<QuicStream>future(p -> client.connect(serverAddress).onSuccess(c -> {
+      QuicConnectionInternal conn = (QuicConnectionInternal) c;
+      // Like Http3ClientConnection#init: handlerAdded() is scheduled on the channel event loop
+      conn.channelHandlerContext().pipeline().addBefore("handler", "test", new ChannelHandlerAdapter() {
+        @Override
+        public void handlerAdded(ChannelHandlerContext ctx) {
+          handlerAdded.set(true);
+        }
+      });
+      conn.openStream(context, true, consumer -> streamInitializer(consumer, () -> handlerAddedOnStreamInit.set(handlerAdded.get()))).onComplete(p);
+    })).await();
+    Assert.assertTrue(handlerAddedOnStreamInit.get());
   }
 }
