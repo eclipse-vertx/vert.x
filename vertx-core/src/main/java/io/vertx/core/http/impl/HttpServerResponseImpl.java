@@ -59,6 +59,8 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
   private MultiMap trailedMap;
   private boolean chunked;
   private boolean headWritten;
+  private Buffer pendingAltSvc;
+  private Promise<Void> pendingAltSvcPromise;
   private boolean ended;
   private boolean closed;
   private long bytesWritten;
@@ -466,7 +468,13 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
       sendHeaders = prepareHeaders();
     }
     if (sendHeaders) {
-      stream.head(new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap));
+      HttpResponseHead head = new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap);
+      if (pendingAltSvc != null) {
+        stream.writeHead(head);
+        writePendingAltSvc();
+      } else {
+        stream.head(head);
+      }
     }
     ContentEncoder encoder = stream.contentEncoder();
     if (trailers != null) {
@@ -494,11 +502,14 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
   }
 
   private Future<Void> checkSendHeaders() {
-    if (prepareHeaders()) {
-      return stream.writeHead(new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap));
-    } else {
-      return null;
+    synchronized (conn) {
+      if (!prepareHeaders()) {
+        return null;
+      }
     }
+    Future<Void> fut = stream.writeHead(new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap));
+    writePendingAltSvc();
+    return fut;
   }
 
   private boolean prepareHeaders() {
@@ -965,8 +976,35 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
         Buffer value = Buffer.buffer();
         value.appendShort((short)0);
         value.appendString(advertisement);
-        return writeCustomFrame(0xA, 0, value);
+        synchronized (conn) {
+          checkValid();
+          if (headWritten) {
+            if (stream.version() == HttpVersion.HTTP_3) {
+              return context.succeededFuture();
+            }
+          } else {
+            if (pendingAltSvc != null) {
+              throw new IllegalStateException("An alternative service advertisement is already pending");
+            }
+            Promise<Void> promise = context.promise();
+            pendingAltSvc = value;
+            pendingAltSvcPromise = promise;
+            return promise.future();
+          }
+        }
+        return stream.writeFrame(0xA, 0, value);
     }
     return context.succeededFuture();
+  }
+
+  private void writePendingAltSvc() {
+    if (pendingAltSvc != null) {
+      if (stream.version() == HttpVersion.HTTP_3) {
+        // HTTP/3 streams cannot write custom frames yet
+        pendingAltSvcPromise.complete();
+      } else {
+        stream.writeFrame(0xA, 0, pendingAltSvc).onComplete(pendingAltSvcPromise);
+      }
+    }
   }
 }

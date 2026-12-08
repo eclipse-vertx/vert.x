@@ -20,6 +20,7 @@ import io.netty.handler.codec.http2.Http2Exception;
 import io.vertx.codegen.annotations.Nullable;
 import io.vertx.core.*;
 import io.vertx.core.Future;
+import io.vertx.core.Promise;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.dns.AddressResolverOptions;
 import io.vertx.core.http.*;
@@ -2878,6 +2879,102 @@ public abstract class HttpTest extends SimpleHttpTest2 {
         .compose(HttpClientResponse::body))
       .await();
     assertEquals(bodyBuff, responseBody);
+  }
+
+  @Test
+  public void testWriteAltSvc() throws Exception {
+    testWriteAltSvc(false);
+  }
+
+  @Test
+  public void testWriteAltSvcBeforeResponseHead() throws Exception {
+    testWriteAltSvc(true);
+  }
+
+  private void testWriteAltSvc(boolean advertisementFirst) throws Exception {
+    String advertisement = "h3=\":4444\"";
+    Promise<Void> written = Promise.promise();
+    server.requestHandler(req -> {
+      HttpServerResponse response = req.response();
+      if (advertisementFirst) {
+        response.writeAltSvc(advertisement).onComplete(written);
+      }
+      response.setStatusCode(202);
+      response.putHeader("foo", "bar");
+      if (!advertisementFirst) {
+        response.writeAltSvc(advertisement).onComplete(written);
+      }
+      response.end("hello");
+    });
+    startServer(testAddress);
+    Promise<String> advertised = Promise.promise();
+    assertThat(client.request(requestOptions).compose(req -> {
+      req.response().onSuccess(resp -> {
+        if (config.version() == HttpVersion.HTTP_1_1) {
+          advertised.complete(resp.getHeader(HttpHeaders.ALT_SVC));
+        } else if (config.version() == HttpVersion.HTTP_3) {
+          advertised.complete(advertisement);
+        } else {
+          resp.customFrameHandler(frame -> {
+            if (frame.type() == 0xA) {
+              // 2 bytes origin length (0) followed by the advertisement
+              advertised.tryComplete(frame.payload().getString(2, frame.payload().length()));
+            }
+          });
+        }
+      });
+      return req.send();
+    }))
+      .expecting(HttpResponseExpectation.status(202))
+      .expecting(resp -> "bar".equals(resp.getHeader("foo")))
+      .compose(HttpClientResponse::body)
+      .expecting(body -> "hello".equals(body.toString()))
+      .compose(body -> advertised.future())
+      .expecting(advertisement::equals)
+      .compose(v -> written.future())
+      .timeout(10, TimeUnit.SECONDS)
+      .await();
+  }
+
+  @Test
+  public void testWriteAltSvcTwice() throws Exception {
+    testWriteAltSvcFailure(response -> {
+      response.writeAltSvc("h3=\":4444\"");
+      assertThatThrownBy(() -> response.writeAltSvc("h3=\":4445\"")).isInstanceOf(IllegalStateException.class);
+    });
+  }
+
+  @Test
+  public void testWriteAltSvcAfterHeadWritten() throws Exception {
+    testWriteAltSvcFailure(response -> {
+      response.setChunked(true);
+      response.write("hello");
+      if (config.version() == HttpVersion.HTTP_1_1) {
+        assertThatThrownBy(() -> response.writeAltSvc("h3=\":4444\"")).isInstanceOf(IllegalStateException.class);
+      } else {
+        response.writeAltSvc("h3=\":4444\"");
+      }
+    });
+  }
+
+  private void testWriteAltSvcFailure(Handler<HttpServerResponse> scenario) throws Exception {
+    Promise<Void> checked = Promise.promise();
+    server.requestHandler(req -> {
+      HttpServerResponse response = req.response();
+      try {
+        scenario.handle(response);
+        checked.complete();
+      } catch (Throwable t) {
+        checked.fail(t);
+      }
+      response.end();
+    });
+    startServer(testAddress);
+    client.request(requestOptions)
+      .compose(HttpClientRequest::send)
+      .compose(HttpClientResponse::body)
+      .await();
+    checked.future().await();
   }
 
   @Test
