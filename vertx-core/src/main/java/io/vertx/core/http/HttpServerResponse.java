@@ -760,9 +760,16 @@ public interface HttpServerResponse extends WriteStream<Buffer> {
    * <p>For HTTP/1.x this sets an {@link HttpHeaders#ALT_SVC} header, otherwise it writes a
    * <a href="https://datatracker.ietf.org/doc/html/rfc7838#section-7.2">custom frame</a>.</p>
    *
+   * <p>The advertisement should be made before the response head is written, i.e. before any write of the response.
+   * Before the head is written, only one advertisement can be made. HTTP/1.x cannot make an advertisement once the
+   * head is written, HTTP/2 can.</p>
+   *
    * <p>Example usage: {@code response.writeAltSvc("h3=\":443\"")}</p>
    *
    * @param advertisement the advertisement
+   * @return a future succeeded when the advertisement has been accepted
+   * @throws IllegalStateException when the response head has not been written yet and an advertisement has already
+   *         been made, or for HTTP/1.x when the response head has already been written
    */
   Future<Void> writeAltSvc(String advertisement);
 }
