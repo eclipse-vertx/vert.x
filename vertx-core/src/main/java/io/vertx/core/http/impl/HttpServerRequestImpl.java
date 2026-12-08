@@ -54,7 +54,6 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
   private final int maxFormBufferedBytes;
   private final Handler<HttpServerRequest> handler;
 
-  // Accessed on context thread
   private HttpMethod method;
   private String scheme;
   private String uri;
@@ -165,11 +164,7 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
   }
 
   private void handleException(Throwable cause) {
-    boolean notify;
-    synchronized (connection) {
-      notify = !ended;
-    }
-    if (notify) {
+    if (!ended) {
       notifyException(cause);
     }
     response.handleException(cause);
@@ -180,15 +175,11 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
   }
 
   private void notifyException(Throwable failure) {
-    HttpEventHandler handler;
-    synchronized (connection) {
-      handler = eventHandler;
-      if (handler == null && this.failure == null) {
-        this.failure = failure;
-      }
-    }
+    HttpEventHandler handler = eventHandler;
     if (handler != null) {
       handler.handleException(failure);
+    } else if (this.failure == null) {
+      this.failure = failure;
     }
   }
 
@@ -210,11 +201,8 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
   }
 
   public Void handleEnd() {
-    HttpEventHandler handler;
-    synchronized (connection) {
-      ended = true;
-      handler = eventHandler;
-    }
+    ended = true;
+    HttpEventHandler handler = eventHandler;
     if (handler != null) {
       handler.handleEnd();
     }
@@ -222,11 +210,7 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
   }
 
   public void handleReset(long errorCode) {
-    boolean notify;
-    synchronized (connection) {
-      notify = !ended;
-    }
-    if (notify) {
+    if (!ended) {
       notifyException(new StreamResetException(errorCode));
     }
     response.handleReset(errorCode);
@@ -260,34 +244,28 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
 
   @Override
   public HttpServerRequest exceptionHandler(Handler<Throwable> handler) {
-    synchronized (connection) {
-      HttpEventHandler eventHandler = eventHandler(handler != null);
-      if (eventHandler != null) {
-        eventHandler.exceptionHandler(handler);
-      }
+    HttpEventHandler eventHandler = eventHandler(handler != null);
+    if (eventHandler != null) {
+      eventHandler.exceptionHandler(handler);
     }
     return this;
   }
 
   @Override
   public HttpServerRequest handler(Handler<Buffer> handler) {
-    synchronized (connection) {
-      if (handler != null) {
-        checkEnded();
-      }
-      HttpEventHandler eventHandler = eventHandler(handler != null);
-      if (eventHandler != null) {
-        eventHandler.chunkHandler(handler);
-      }
+    if (handler != null) {
+      checkEnded();
+    }
+    HttpEventHandler eventHandler = eventHandler(handler != null);
+    if (eventHandler != null) {
+      eventHandler.chunkHandler(handler);
     }
     return this;
   }
 
   @Override
   public HttpServerRequest pause() {
-    synchronized (connection) {
-      checkEnded();
-    }
+    checkEnded();
     flowController.pause();
     return this;
   }
@@ -299,23 +277,19 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
 
   @Override
   public HttpServerRequest fetch(long amount) {
-    synchronized (connection) {
-      checkEnded();
-    }
+    checkEnded();
     flowController.fetch(amount);
     return this;
   }
 
   @Override
   public HttpServerRequest endHandler(Handler<Void> handler) {
-    synchronized (connection) {
-      if (handler != null) {
-        checkEnded();
-      }
-      HttpEventHandler eventHandler = eventHandler(handler != null);
-      if (eventHandler != null) {
-        eventHandler.endHandler(handler);
-      }
+    if (handler != null) {
+      checkEnded();
+    }
+    HttpEventHandler eventHandler = eventHandler(handler != null);
+    if (eventHandler != null) {
+      eventHandler.endHandler(handler);
     }
     return this;
   }
@@ -332,19 +306,15 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
 
   @Override
   public String path() {
-    synchronized (connection) {
-      return uri != null ? HttpUtils.parsePath(uri) : null;
-    }
+    return uri != null ? HttpUtils.parsePath(uri) : null;
   }
 
   @Override
   public String query() {
-    synchronized (connection) {
-      if (uri == null) {
-        return null;
-      } else {
-        return HttpUtils.parseQuery(uri);
-      }
+    if (uri == null) {
+      return null;
+    } else {
+      return HttpUtils.parseQuery(uri);
     }
   }
 
@@ -388,12 +358,10 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
     if (method == HttpMethod.CONNECT) {
       return null;
     }
-    synchronized (connection) {
-      if (absoluteURI == null) {
-        absoluteURI = HttpUtils.absoluteURI(serverOrigin, this);
-      }
-      return absoluteURI;
+    if (absoluteURI == null) {
+      absoluteURI = HttpUtils.absoluteURI(serverOrigin, this);
     }
+    return absoluteURI;
   }
 
   @Override
@@ -403,59 +371,51 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
 
   @Override
   public HttpServerRequest setExpectMultipart(boolean expect) {
-    synchronized (connection) {
-      checkEnded();
-      if (expect) {
-        if (formDecoder == null) {
-          HttpRequest req = new DefaultHttpRequest(
-            io.netty.handler.codec.http.HttpVersion.HTTP_1_1,
-            method.toNetty(),
-            uri);
-          String contentType = headersMap.get(HttpHeaderNames.CONTENT_TYPE);
-          if (contentType != null) {
-            req.headers().add(HttpHeaderNames.CONTENT_TYPE, contentType);
-          }
-          FormDecoder decoder = new FormDecoder(context, req, maxFormAttributeSize, maxFormFields, maxFormBufferedBytes,
-            () -> uploadHandler, formAttributes(), this::handleException, this::handleData, v -> handleEnd());
-          stream.contentDecoder(decoder);
-          formDecoder = decoder;
+    checkEnded();
+    if (expect) {
+      if (formDecoder == null) {
+        HttpRequest req = new DefaultHttpRequest(
+          io.netty.handler.codec.http.HttpVersion.HTTP_1_1,
+          method.toNetty(),
+          uri);
+        String contentType = headersMap.get(HttpHeaderNames.CONTENT_TYPE);
+        if (contentType != null) {
+          req.headers().add(HttpHeaderNames.CONTENT_TYPE, contentType);
         }
-      } else if (formDecoder != null) {
-        stream.contentDecoder(this);
-        formDecoder = null;
+        FormDecoder decoder = new FormDecoder(context, req, maxFormAttributeSize, maxFormFields, maxFormBufferedBytes,
+          () -> uploadHandler, formAttributes(), this::handleException, this::handleData, v -> handleEnd());
+        stream.contentDecoder(decoder);
+        formDecoder = decoder;
       }
-      expectMultipart = expect;
+    } else if (formDecoder != null) {
+      stream.contentDecoder(this);
+      formDecoder = null;
     }
+    expectMultipart = expect;
     return this;
   }
 
   @Override
   public boolean isExpectMultipart() {
-    synchronized (connection) {
-      return expectMultipart;
-    }
+    return expectMultipart;
   }
 
   @Override
   public HttpServerRequest uploadHandler(@Nullable Handler<HttpServerFileUpload> handler) {
-    synchronized (connection) {
-      if (handler != null) {
-        checkEnded();
-      }
-      uploadHandler = handler;
-      return this;
+    if (handler != null) {
+      checkEnded();
     }
+    uploadHandler = handler;
+    return this;
   }
 
   @Override
   public MultiMap formAttributes() {
-    synchronized (connection) {
-      // Create it lazily
-      if (attributes == null) {
-        attributes = MultiMap.caseInsensitiveMultiMap();
-      }
-      return attributes;
+    // Create it lazily
+    if (attributes == null) {
+      attributes = MultiMap.caseInsensitiveMultiMap();
     }
+    return attributes;
   }
 
   @Override
@@ -475,9 +435,7 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
 
   @Override
   public boolean isEnded() {
-    synchronized (connection) {
-      return ended;
-    }
+    return ended;
   }
 
   @Override
@@ -506,13 +464,13 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
   }
 
   @Override
-  public synchronized Future<Buffer> body() {
+  public Future<Buffer> body() {
     checkEnded();
     return eventHandler(true).body();
   }
 
   @Override
-  public synchronized Future<Void> end() {
+  public Future<Void> end() {
     checkEnded();
     return eventHandler(true).end();
   }
