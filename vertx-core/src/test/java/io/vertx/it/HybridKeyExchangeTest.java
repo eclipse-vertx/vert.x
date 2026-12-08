@@ -133,6 +133,7 @@ public class HybridKeyExchangeTest extends HttpTestBase {
     startServer(server);
 
     ClientSSLOptions nonPqcClientSsl = new ClientSSLOptions()
+      .setKeyExchangeGroups(List.of("X25519"))
       .setTrustAll(true);
     HttpClientAgent client2 = vertx.httpClientBuilder()
       .with(new HttpClientOptions()
@@ -171,6 +172,7 @@ public class HybridKeyExchangeTest extends HttpTestBase {
     startServer(server);
 
     ClientSSLOptions nonPqcClientSsl = new ClientSSLOptions()
+      .setKeyExchangeGroups(List.of("X25519"))
       .setTrustAll(true);
     client = vertx.httpClientBuilder()
       .with(new HttpClientOptions()
@@ -288,6 +290,7 @@ public class HybridKeyExchangeTest extends HttpTestBase {
     startServer(server);
 
     ClientSSLOptions nonPqcClientSsl = new ClientSSLOptions()
+      .setKeyExchangeGroups(List.of("X25519"))
       .setKeyCertOptions(Cert.CLIENT_PEM_ROOT_CA.get())
       .setTrustAll(true);
     HttpClientAgent client2 = vertx.httpClientBuilder()
