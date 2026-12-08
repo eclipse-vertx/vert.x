@@ -15,6 +15,7 @@ import io.netty.handler.codec.http2.DefaultHttp2Headers;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.impl.headers.HttpHeaders;
 import io.vertx.core.http.impl.headers.HttpRequestHeaders;
+import io.vertx.core.net.HostAndPort;
 import org.junit.Ignore;
 import org.junit.Test;
 
@@ -138,6 +139,26 @@ public class Http2HeadersAdaptorsTest extends HeadersTest {
     assertFalse(headers(HttpMethod.CONNECT, "localhost:8080", "localhost:8081").validate());
     assertFalse(headers(HttpMethod.CONNECT, "localhost:a", null).validate());
     assertFalse(headers(HttpMethod.CONNECT, null, "localhost:a").validate());
+  }
+
+  @Test
+  public void testPrepareAuthorityOmitsDefaultPort() {
+    assertEquals("example.com", prepareAuthority("https", 443));
+    assertEquals("example.com:80", prepareAuthority("https", 80));
+    assertEquals("example.com", prepareAuthority("http", 80));
+    assertEquals("example.com:443", prepareAuthority("http", 443));
+    assertEquals("example.com:8443", prepareAuthority("https", 8443));
+  }
+
+  private static String prepareAuthority(String scheme, int port) {
+    DefaultHttp2Headers h = new DefaultHttp2Headers();
+    HttpRequestHeaders headers = new HttpRequestHeaders(h);
+    headers.method(HttpMethod.GET);
+    headers.path("/");
+    headers.scheme(scheme);
+    headers.authority(HostAndPort.create("example.com", port));
+    headers.prepare();
+    return h.authority().toString();
   }
 
   @Test
