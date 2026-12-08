@@ -51,6 +51,13 @@ import java.util.Set;
  * completion of the request, or {@link #reset()} for erroneous completion of the request, so you can only call one of
  * the three methods as the last step in dealing with your response, but you must call one of the three methods.
  * </p>
+ * <h3>Threading</h3>
+ * A response is bound to the Vert.x context that handles the request, and it is meant to be used from the thread of
+ * this context: the response handlers are called on this thread, and so should be the calls made to the response.
+ * <p>
+ * The response is not thread safe and does not synchronize its state. When the response is used from another thread,
+ * e.g. from a non Vert.x thread, the application is responsible for coordinating this thread with the thread of the
+ * context. The behavior of a call made without such coordination is undefined.
  *
  * @author <a href="http://tfox.org">Tim Fox</a>
  */

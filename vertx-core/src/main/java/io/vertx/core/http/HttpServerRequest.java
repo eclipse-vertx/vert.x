@@ -40,6 +40,15 @@ import java.util.*;
  * {@link io.vertx.core.streams.Pipe} to pipe data with flow control.
  * <p>
  *
+ * <h3>Threading</h3>
+ * A request is bound to the Vert.x context that handles it, and it is meant to be used from the thread of this
+ * context: the request handlers are called on this thread, and so should be the calls made to the request.
+ * <p>
+ * The request is not thread safe and does not synchronize its state. When the request is used from another thread,
+ * e.g. from a non Vert.x thread, the application is responsible for coordinating this thread with the thread of the
+ * context. The behavior of a call made without such coordination is undefined.
+ * <p>
+ *
  * @author <a href="http://tfox.org">Tim Fox</a>
  */
 @VertxGen
