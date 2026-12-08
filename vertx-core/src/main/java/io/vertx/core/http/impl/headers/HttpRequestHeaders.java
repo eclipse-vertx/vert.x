@@ -238,7 +238,7 @@ public class HttpRequestHeaders extends HttpHeaders {
   }
 
   public void prepare() {
-    boolean ssl = "ssl".equals(scheme);
+    boolean ssl = "https".equals(scheme);
     if (method != null) {
       headers.set(io.vertx.core.http.HttpHeaders.PSEUDO_METHOD, method.toString());
     }
