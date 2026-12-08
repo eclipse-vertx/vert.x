@@ -157,11 +157,11 @@ public class FormDecoder implements ContentDecoder<Void> {
 
   private void dispose(Throwable failure) {
     InterfaceHttpData partial = decoder.currentPartialHttpData();
+    decoder.destroy();
+    decoder = null;
     if (partial instanceof Attribute && partial.refCnt() > 0) {
       partial.release();
     }
-    decoder.destroy();
-    decoder = null;
     if (failure != null && partial instanceof NettyFileUpload) {
       ((NettyFileUpload) partial).handleException(failure);
     }
