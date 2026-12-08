@@ -852,7 +852,11 @@ public class Http1ServerResponse implements HttpServerResponse, HttpResponse {
 
   @Override
   public Future<Void> writeAltSvc(String advertisement) {
-    putHeader(io.vertx.core.http.HttpHeaders.ALT_SVC, advertisement);
+    checkHeadWritten();
+    if (headers.contains(io.vertx.core.http.HttpHeaders.ALT_SVC)) {
+      throw new IllegalStateException("An alternative service advertisement is already pending");
+    }
+    headers.set(io.vertx.core.http.HttpHeaders.ALT_SVC, advertisement);
     return context.succeededFuture();
   }
 }

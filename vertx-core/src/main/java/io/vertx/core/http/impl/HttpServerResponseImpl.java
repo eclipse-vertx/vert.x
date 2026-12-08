@@ -58,6 +58,7 @@ public class HttpServerResponseImpl implements HttpServerResponse {
   private MultiMap trailedMap;
   private boolean chunked;
   private boolean headWritten;
+  private Buffer pendingAltSvc;
   private boolean ended;
   private boolean closed;
   private CookieJar cookies;
@@ -398,6 +399,7 @@ public class HttpServerResponseImpl implements HttpServerResponse {
 
   private Future<Void> write_(Buffer chunk, boolean end) {
     boolean sendHeaders;
+    Buffer altSvc = null;
     synchronized (conn) {
       if (ended) {
         throw new IllegalStateException("Response has already been written");
@@ -411,9 +413,18 @@ public class HttpServerResponseImpl implements HttpServerResponse {
         chunk = EMPTY_BUFFER;
       }
       sendHeaders = prepareHeaders();
+      if (sendHeaders) {
+        altSvc = takePendingAltSvc();
+      }
     }
     if (sendHeaders) {
-      return stream.writeHead(new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap), chunk, end);
+      HttpResponseHead head = new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap);
+      if (altSvc != null) {
+        stream.writeHead(head, null, false);
+        writeAltSvc(altSvc);
+        return stream.writeChunk(chunk, end);
+      }
+      return stream.writeHead(head, chunk, end);
     } else {
       return stream.writeChunk(chunk, end);
     }
@@ -432,11 +443,16 @@ public class HttpServerResponseImpl implements HttpServerResponse {
   }
 
   private Future<Void> checkSendHeaders() {
-    if (prepareHeaders()) {
-      return stream.writeHead(new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap), null, false);
-    } else {
-      return null;
+    Buffer altSvc;
+    synchronized (conn) {
+      if (!prepareHeaders()) {
+        return null;
+      }
+      altSvc = takePendingAltSvc();
     }
+    Future<Void> fut = stream.writeHead(new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap), null, false);
+    writeAltSvc(altSvc);
+    return fut;
   }
 
   private boolean prepareHeaders() {
@@ -882,8 +898,37 @@ public class HttpServerResponseImpl implements HttpServerResponse {
         Buffer value = Buffer.buffer();
         value.appendShort((short)0);
         value.appendString(advertisement);
-        return writeCustomFrame(0xA, 0, value);
+        synchronized (conn) {
+          checkValid();
+          if (headWritten) {
+            if (stream.version() == HttpVersion.HTTP_3) {
+              return context.succeededFuture();
+            }
+          } else {
+            if (pendingAltSvc != null) {
+              throw new IllegalStateException("An alternative service advertisement is already pending");
+            }
+            pendingAltSvc = value;
+            // The returned future should be completed when the frame is written, but it is succeeded
+            // right away to preserve backward compatibility: callers can chain on it before the head is written
+            return context.succeededFuture();
+          }
+        }
+        return stream.writeFrame(0xA, 0, value);
     }
     return context.succeededFuture();
+  }
+
+  private Buffer takePendingAltSvc() {
+    Buffer advertisement = pendingAltSvc;
+    pendingAltSvc = null;
+    return advertisement;
+  }
+
+  private void writeAltSvc(Buffer advertisement) {
+    // HTTP/3 streams cannot write custom frames yet
+    if (advertisement != null && stream.version() != HttpVersion.HTTP_3) {
+      stream.writeFrame(0xA, 0, advertisement);
+    }
   }
 }
