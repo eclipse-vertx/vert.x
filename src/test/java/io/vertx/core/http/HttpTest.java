@@ -2657,6 +2657,38 @@ public abstract class HttpTest extends HttpTestBase {
   }
 
   @Test
+  public void testHeadDoesNotSendContent() throws Exception {
+    testResponseWithoutContent(HttpMethod.HEAD, 200);
+  }
+
+  @Test
+  public void testNoContentDoesNotSendContent() throws Exception {
+    testResponseWithoutContent(HttpMethod.GET, 204);
+  }
+
+  @Test
+  public void testNotModifiedDoesNotSendContent() throws Exception {
+    testResponseWithoutContent(HttpMethod.GET, 304);
+  }
+
+  private void testResponseWithoutContent(HttpMethod method, int status) throws Exception {
+    server.requestHandler(req -> {
+      req.response().setStatusCode(status).end("some content");
+    });
+    startServer(testAddress);
+    client.request(new RequestOptions(requestOptions).setMethod(method))
+      .compose(req -> req.send().compose(resp -> {
+        assertEquals(status, resp.statusCode());
+        return resp.body();
+      }))
+      .onComplete(onSuccess(body -> {
+        assertEquals(0, body.length());
+        testComplete();
+      }));
+    await();
+  }
+
+  @Test
   public void testHeadDoesNotSetAutomaticallySetContentLengthHeader() throws Exception {
     MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.HEAD, 200, HttpHeaders.headers());
     assertNull(respHeaders.get("content-length"));

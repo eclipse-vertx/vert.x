@@ -134,6 +134,36 @@ public abstract class HttpCompressionTestBase extends HttpTestBase {
   }
 
   @Test
+  public void testServerCompressionSkipsResponseWithoutContent() throws Exception {
+    server.close();
+    HttpServerOptions options = createBaseServerOptions();
+    configureServerCompression(options);
+    server = vertx.createHttpServer(options);
+    server.requestHandler(req -> {
+      int status = req.method() == HttpMethod.HEAD ? 200 : Integer.parseInt(req.path().substring(1));
+      req.response().setStatusCode(status).end(COMPRESS_TEST_STRING);
+    });
+    startServer();
+    String[][] cases = { { "HEAD", "/200" }, { "GET", "/204" }, { "GET", "/304" } };
+    waitFor(cases.length);
+    for (String[] c : cases) {
+      client.request(new RequestOptions()
+        .setMethod(HttpMethod.valueOf(c[0]))
+        .setURI(c[1])
+        .addHeader(HttpHeaders.ACCEPT_ENCODING, encoding()))
+        .compose(req -> req.send().compose(resp -> {
+          assertNull(c[0] + " " + c[1], resp.getHeader(HttpHeaders.CONTENT_ENCODING));
+          return resp.body();
+        }))
+        .onComplete(onSuccess(body -> {
+          assertEquals(c[0] + " " + c[1], 0, body.length());
+          complete();
+        }));
+    }
+    await();
+  }
+
+  @Test
   public void testServerDecompression() throws Exception {
     server.close();
     server = vertx.createHttpServer(createBaseServerOptions().setDecompressionSupported(true));
