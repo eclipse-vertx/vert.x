@@ -34,6 +34,8 @@ import io.vertx.core.http.impl.http2.codec.Http1xUpgradeToH2CHandler;
 import io.vertx.core.impl.SysProps;
 import io.vertx.core.internal.ContextInternal;
 import io.vertx.core.internal.VertxInternal;
+import io.vertx.core.internal.http.ContentDecoder;
+import io.vertx.core.internal.http.FlowController;
 import io.vertx.core.internal.http.HttpServerInternal;
 import io.vertx.core.internal.http.HttpServerRequestInternal;
 import io.vertx.core.internal.net.NetSocketInternal;
@@ -6243,6 +6245,126 @@ public class Http1xTest extends HttpTest {
       }
     }
   }
+  @Test
+  public void testServerBodyWithDecoderAdvancingReaderIndex() throws Exception {
+    Buffer expected = TestUtils.randomBuffer(1024);
+    server.requestHandler(req -> {
+      ((HttpServerRequestInternal) req).contentDecoder(new ContentDecoder<Void>() {
+        @Override
+        public void init(FlowController flowController) {
+        }
+        @Override
+        public void handle(ByteBuf chunk) {
+          chunk.skipBytes(chunk.readableBytes());
+        }
+        @Override
+        public Void handleEnd() {
+          return null;
+        }
+        @Override
+        public void handleClose(Throwable cause) {
+        }
+      });
+      req.body().onComplete(ar -> req.response().end(ar.succeeded() ? ar.result() : Buffer.buffer()));
+    });
+    startServer(testAddress);
+    assertEquals(expected, client
+      .request(new RequestOptions(requestOptions).setMethod(HttpMethod.POST))
+      .compose(req -> req.send(expected).compose(HttpClientResponse::body))
+      .await(20, TimeUnit.SECONDS));
+  }
+
+  @Test
+  public void testBodyCopiesReadableBytesOfBorrowedChunk() throws Exception {
+    server.requestHandler(req -> req.response().setChunked(true).end());
+    startServer(testAddress);
+    assertEquals("abc", client
+      .request(requestOptions)
+      .compose(req -> req.send().compose(resp -> {
+        Future<Buffer> body = resp.body();
+        ByteBuf chunk = PooledByteBufAllocator.DEFAULT.directBuffer().writeBytes("--abc".getBytes(StandardCharsets.US_ASCII)).readerIndex(2);
+        try {
+          ((ContentDecoder<?>) resp).handle(chunk);
+          assertEquals(2, chunk.readerIndex());
+          assertEquals(1, chunk.refCnt());
+        } finally {
+          chunk.release();
+        }
+        return body;
+      }))
+      .await(20, TimeUnit.SECONDS).toString());
+  }
+
+  @Test
+  public void testBodyPendingInEndListener() throws Exception {
+    Buffer expected = TestUtils.randomBuffer(1024);
+    server.requestHandler(req -> req.response().end(expected));
+    startServer(testAddress);
+    assertEquals(expected, client
+      .request(requestOptions)
+      .compose(req -> req.send().compose(resp -> {
+        Future<Buffer> body = resp.body();
+        return resp.end().map(v -> {
+          boolean pending = !body.isComplete();
+          Buffer result = resp.body().result();
+          return pending ? result : null;
+        });
+      }))
+      .await(20, TimeUnit.SECONDS));
+  }
+
+  @Test
+  public void testBodyRegisteredFromAnotherThreadBetweenChunks() throws Exception {
+    Promise<HttpServerResponse> response = Promise.promise();
+    server.requestHandler(req -> {
+      req.response().setChunked(true).write("1").map(req.response()).onComplete(response);
+    });
+    startServer(testAddress);
+    Promise<Void> delivered = Promise.promise();
+    CountDownLatch last = new CountDownLatch(1);
+    CountDownLatch gate = new CountDownLatch(1);
+    Promise<Boolean> released = Promise.promise();
+    Promise<HttpClientResponse> resp = Promise.promise();
+    Context context = ((VertxInternal) vertx).createContext(ThreadingModel.WORKER);
+    context.runOnContext(v -> client
+      .request(requestOptions)
+      .compose(req -> {
+        ((HttpClientConnection) req.connection()).channelHandlerContext().pipeline().addBefore("handler", "tracker", new ChannelInboundHandlerAdapter() {
+          @Override
+          public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
+            super.channelRead(ctx, msg);
+            if (msg instanceof LastHttpContent) {
+              last.countDown();
+            }
+          }
+        });
+        return req.send().onSuccess(r -> r.exceptionHandler(delivered::tryFail).handler(chunk -> delivered.tryComplete()));
+      })
+      .onComplete(resp)
+      .onFailure(delivered::tryFail));
+    Future.all(response.future(), delivered.future()).await(20, TimeUnit.SECONDS);
+    CountDownLatch gated = new CountDownLatch(1);
+    context.runOnContext(v -> {
+      gated.countDown();
+      try {
+        released.complete(gate.await(20, TimeUnit.SECONDS));
+      } catch (InterruptedException e) {
+        released.fail(e);
+      }
+    });
+    awaitLatch(gated, 20, TimeUnit.SECONDS);
+    Future<Buffer> body;
+    try {
+      response.future().result().end("second").await(20, TimeUnit.SECONDS);
+      awaitLatch(last, 20, TimeUnit.SECONDS);
+      body = resp.future().result().body();
+    } finally {
+      gate.countDown();
+    }
+    assertEquals("second", body.await(20, TimeUnit.SECONDS).toString());
+    assertTrue(released.future().await(20, TimeUnit.SECONDS));
+  }
+
   @Test
   public void testServerByteBufLeak(Checkpoint checkpoint) throws Exception {
     testServerByteBufLeak(checkpoint, ThreadingModel.EVENT_LOOP);

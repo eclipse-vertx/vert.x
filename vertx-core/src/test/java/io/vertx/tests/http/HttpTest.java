@@ -5130,20 +5130,16 @@ public abstract class HttpTest extends SimpleHttpTest2 {
 
   @Test
   public void testBytesReadRequest() throws Exception {
-    int length = 2048;
-    Buffer expected = Buffer.buffer(TestUtils.randomAlphaString(length));;
-    server.requestHandler(req -> {
-      req.bodyHandler(buffer -> {
-        assertEquals(req.bytesRead(), length);
-        req.response().end();
-      });
-    });
+    Buffer chunk = TestUtils.randomBuffer(1024);
+    server.requestHandler(req -> req.body().onComplete(ar -> req.response().setStatusCode(ar.succeeded() ? 200 : 500).end("" + req.bytesRead())));
     startServer(testAddress);
-    client.request(new RequestOptions(requestOptions).setMethod(PUT))
-      .compose(req -> req
-        .send(expected)
-        .compose(HttpClientResponse::end))
-      .await();
+    Buffer bytesRead = client.request(new RequestOptions(requestOptions).setMethod(PUT))
+      .compose(req -> {
+        Future<Buffer> body = req.response().expecting(HttpResponseExpectation.SC_OK).compose(HttpClientResponse::body);
+        return req.setChunked(true).write(chunk).compose(v -> req.end(chunk)).compose(v -> body);
+      })
+      .await(20, TimeUnit.SECONDS);
+    assertEquals("2048", bytesRead.toString());
   }
 
   @Test

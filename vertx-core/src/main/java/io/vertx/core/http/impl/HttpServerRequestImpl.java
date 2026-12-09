@@ -22,8 +22,6 @@ import io.vertx.core.MultiMap;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.impl.form.FormDecoder;
-import io.vertx.core.impl.buffer.VertxByteBufAllocator;
-import io.vertx.core.internal.buffer.BufferInternal;
 import io.vertx.core.http.Cookie;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpVersion;
@@ -111,10 +109,12 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
 
   @Override
   public void handle(ByteBuf chunk) {
-    ByteBuf buffer = VertxByteBufAllocator.DEFAULT.heapBuffer(chunk.readableBytes());
-    buffer.writeBytes(chunk, chunk.readerIndex(), chunk.readableBytes());
-    Buffer buff = BufferInternal.buffer(buffer);
-    handleData(buff);
+    int length = chunk.readableBytes();
+    bytesRead += length;
+    HttpEventHandler handler = eventHandler;
+    if (handler != null) {
+      handler.handleChunk(chunk, chunk.readerIndex(), length);
+    }
   }
 
   @Override
@@ -466,7 +466,7 @@ public class HttpServerRequestImpl extends HttpServerRequestBase implements Cont
   @Override
   public Future<Buffer> body() {
     checkEnded();
-    return eventHandler(true).body();
+    return eventHandler(true).body(headersMap);
   }
 
   @Override

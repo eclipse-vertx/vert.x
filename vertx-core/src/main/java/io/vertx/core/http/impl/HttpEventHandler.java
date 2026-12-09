@@ -10,11 +10,16 @@
  */
 package io.vertx.core.http.impl;
 
+import io.netty.buffer.ByteBuf;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
+import io.vertx.core.MultiMap;
 import io.vertx.core.Promise;
 import io.vertx.core.buffer.Buffer;
+import io.vertx.core.http.HttpHeaders;
+import io.vertx.core.impl.buffer.VertxByteBufAllocator;
 import io.vertx.core.internal.ContextInternal;
+import io.vertx.core.internal.buffer.BufferInternal;
 
 /**
  * All HTTP event related handlers.
@@ -25,8 +30,7 @@ public class HttpEventHandler {
   private Handler<Buffer> chunkHandler;
   private Handler<Void> endHandler;
   private Handler<Throwable> exceptionHandler;
-  private Buffer body;
-  private Promise<Buffer> bodyPromise;
+  private Body body;
   private Promise<Void> endPromise;
   private Throwable failure;
 
@@ -56,20 +60,39 @@ public class HttpEventHandler {
     if (handler != null) {
       context.dispatch(chunk, handler);
     }
+    Body body = this.body;
     if (body != null) {
-      body.appendBuffer(chunk);
+      ByteBuf buf = ((BufferInternal) chunk).unwrap();
+      body.append(buf, buf.readerIndex(), buf.readableBytes());
+    }
+  }
+
+  public void handleChunk(ByteBuf chunk, int index, int length) {
+    if (chunkHandler != null) {
+      handleChunk(BufferInternal.buffer(VertxByteBufAllocator.DEFAULT.heapBuffer(length).writeBytes(chunk, index, length)));
+    } else {
+      Body body = this.body;
+      if (body != null) {
+        body.append(chunk, index, length);
+      }
     }
   }
 
   public Future<Buffer> body() {
+    return body(null);
+  }
+
+  public Future<Buffer> body(MultiMap headers) {
+    Body body = this.body;
     if (body == null) {
-      body = Buffer.buffer();
-      bodyPromise = context.promise();
+      body = new Body(context.promise(), headers);
+      this.body = body;
+      Throwable failure = this.failure;
       if (failure != null) {
-        bodyPromise.fail(failure);
+        body.promise.tryFail(failure);
       }
     }
-    return bodyPromise.future();
+    return body.promise.future();
   }
 
   public Future<Void> end() {
@@ -87,8 +110,9 @@ public class HttpEventHandler {
     if (handler != null) {
       context.dispatch(handler);
     }
-    if (bodyPromise != null) {
-      bodyPromise.tryComplete(body);
+    Body body = this.body;
+    if (body != null) {
+      body.promise.tryComplete(body.buffer);
     }
     if (endPromise != null) {
       endPromise.tryComplete();
@@ -103,11 +127,75 @@ public class HttpEventHandler {
     if (handler != null) {
       context.dispatch(err, handler);
     }
-    if (bodyPromise != null) {
-      bodyPromise.tryFail(err);
+    Body body = this.body;
+    if (body != null) {
+      body.promise.tryFail(err);
     }
     if (endPromise != null) {
       endPromise.tryFail(err);
+    }
+  }
+
+  private static final class Body {
+
+    final Promise<Buffer> promise;
+    final BufferInternal buffer = BufferInternal.buffer(0);
+    final int hint;
+    boolean failed;
+
+    Body(Promise<Buffer> promise, MultiMap headers) {
+      this.promise = promise;
+      this.hint = hint(headers);
+    }
+
+    static int hint(MultiMap headers) {
+      String value = headers != null ? headers.get(HttpHeaders.CONTENT_LENGTH) : null;
+      if (value == null || value.isEmpty()) {
+        return -1;
+      }
+      long hint = 0;
+      for (int i = 0; i < value.length(); i++) {
+        int digit = value.charAt(i) - '0';
+        if (digit < 0 || digit > 9) {
+          return -1;
+        }
+        hint = hint * 10 + digit;
+        if (hint > Integer.MAX_VALUE) {
+          return -1;
+        }
+      }
+      return (int) hint;
+    }
+
+    void append(ByteBuf src, int index, int length) {
+      if (length == 0 || failed) {
+        return;
+      }
+      ByteBuf dst = buffer.unwrap();
+      try {
+        long required = (long) dst.writerIndex() + length;
+        if (required > Integer.MAX_VALUE) {
+          throw new IndexOutOfBoundsException("Body exceeds " + Integer.MAX_VALUE + " bytes");
+        }
+        if (required > dst.capacity()) {
+          dst.capacity(capacity(dst, (int) required, length));
+        }
+        dst.writeBytes(src, index, length);
+      } catch (RuntimeException | OutOfMemoryError e) {
+        failed = true;
+        promise.tryFail(e);
+      }
+    }
+
+    int capacity(ByteBuf dst, int required, int length) {
+      if (dst.writerIndex() == 0) {
+        return hint < 0 ? length : (int) Math.max(length, Math.min(Math.min(hint, 65536), 2L * length));
+      }
+      int capacity = dst.alloc().calculateNewCapacity(required, dst.maxCapacity());
+      if (required <= hint) {
+        capacity = Math.min(capacity, hint);
+      }
+      return Math.max(required, Math.min(capacity, Integer.MAX_VALUE - 8));
     }
   }
 }
