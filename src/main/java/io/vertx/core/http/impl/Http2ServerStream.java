@@ -13,6 +13,7 @@ package io.vertx.core.http.impl;
 import io.netty.channel.EventLoop;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpHeaderValues;
+import io.netty.handler.codec.http2.Http2ConnectionEncoder;
 import io.netty.handler.codec.http2.Http2Headers;
 import io.vertx.core.AsyncResult;
 import io.vertx.core.Handler;
@@ -221,6 +222,13 @@ class Http2ServerStream extends VertxHttp2Stream<Http2ServerConnection> {
   void handleEnd(MultiMap trailers) {
     halfClosedRemote = true;
     request.handleEnd(trailers);
+  }
+
+  void skipCompression() {
+    Http2ConnectionEncoder encoder = conn.handler.encoder();
+    if (stream != null && encoder instanceof VertxCompressorHttp2ConnectionEncoder) {
+      ((VertxCompressorHttp2ConnectionEncoder) encoder).skipCompression(stream.id());
+    }
   }
 
   @Override
