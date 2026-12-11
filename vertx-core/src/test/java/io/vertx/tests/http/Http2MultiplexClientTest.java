@@ -130,19 +130,18 @@ public class Http2MultiplexClientTest extends Http2ClientTest {
       .with(new PoolOptions().setHttp2MaxSize(2))
       .withConnectHandler(clientConnections::add)
       .build();
-    Future<HttpClientResponse> firstResponse = client.request(requestOptions).compose(req -> req.send());
+    Future<Void> firstResponse = client.request(requestOptions).compose(req -> req.send().compose(HttpClientResponse::end));
     AsyncTestBase.assertWaitUntil(() -> clientConnections.size() == 1);
-    Future<HttpClientResponse> secondResponse = client.request(requestOptions).compose(req -> req.send());
+    Future<Void> secondResponse = client.request(requestOptions).compose(req -> req.send().compose(HttpClientResponse::end));
     AsyncTestBase.assertWaitUntil(() -> heldRequests.size() == 2 && clientConnections.size() == 2);
     heldRequests.forEach(req -> req.response().end());
-    firstResponse.compose(HttpClientResponse::end).await();
-    secondResponse.compose(HttpClientResponse::end).await();
+    firstResponse.await();
+    secondResponse.await();
     for (HttpConnection connection : clientConnections) {
       Assert.assertTrue(((HttpClientConnection) connection).lastResponseReceivedTimestamp() > 0);
     }
     client.request(requestOptions)
-      .compose(req -> req.send())
-      .compose(HttpClientResponse::end)
+      .compose(req -> req.send().compose(HttpClientResponse::end))
       .await();
   }
 }
