@@ -49,6 +49,7 @@ public class Http2ClientConnectionImpl extends Http2ConnectionImpl implements Ht
   private Handler<Long> concurrencyChangeHandler = DEFAULT_CONCURRENCY_CHANGE_HANDLER;
   private Handler<AltSvcEvent> alternativeServicesHandler;
   private long expirationTimestamp;
+  private volatile long lastResponseReceivedTimestamp;
   private boolean evicted;
   private final VertxHttp2ConnectionHandler handler;
 
@@ -211,7 +212,7 @@ public class Http2ClientConnectionImpl extends Http2ConnectionImpl implements Ht
 
   @Override
   public long lastResponseReceivedTimestamp() {
-    return 0L;
+    return lastResponseReceivedTimestamp;
   }
 
   @Override
@@ -228,6 +229,7 @@ public class Http2ClientConnectionImpl extends Http2ConnectionImpl implements Ht
         handler.writeReset(streamId, Http2Error.PROTOCOL_ERROR.code(), null);
       } else {
         headersMap.sanitize();
+        lastResponseReceivedTimestamp = System.currentTimeMillis();
         if (streamPriority != null) {
           stream.priority(streamPriority);
         }

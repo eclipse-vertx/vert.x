@@ -82,6 +82,7 @@ public class Http3ClientStream extends Http3Stream<Http3ClientStream, Http3Clien
           status,
           HttpResponseStatus.valueOf(status).reasonPhrase(),
           responseHeaders);
+        connection.responseReceived();
         boolean valid = super.handleHead(responseHeaders);
         Handler<HttpResponseHead> handler = headHandler;
         if (handler != null) {

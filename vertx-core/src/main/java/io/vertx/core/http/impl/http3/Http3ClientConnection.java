@@ -50,6 +50,7 @@ public class Http3ClientConnection extends Http3Connection implements HttpClient
   private final long keepAliveTimeoutMillis;
   private final long creationTimestamp;
   private long expirationTimestampMillis;
+  private volatile long lastResponseReceivedTimestamp;
   private final long concurrency;
 
   public Http3ClientConnection(QuicConnectionInternal connection,
@@ -203,7 +204,11 @@ public class Http3ClientConnection extends Http3Connection implements HttpClient
 
   @Override
   public long lastResponseReceivedTimestamp() {
-    return 0;
+    return lastResponseReceivedTimestamp;
+  }
+
+  void responseReceived() {
+    lastResponseReceivedTimestamp = System.currentTimeMillis();
   }
 
   @Override

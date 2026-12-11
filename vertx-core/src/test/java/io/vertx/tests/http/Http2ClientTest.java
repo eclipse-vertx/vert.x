@@ -67,6 +67,22 @@ public class Http2ClientTest extends Http2TestBase {
   }
 
   @Test
+  public void testLastResponseReceivedTimestamp() throws Exception {
+    server.requestHandler(req -> req.response().end());
+    startServer();
+    client.close();
+    AtomicReference<HttpConnection> connection = new AtomicReference<>();
+    client = vertx.httpClientBuilder()
+      .with(clientOptions)
+      .withConnectHandler(connection::set)
+      .build();
+    client.request(requestOptions)
+      .compose(req -> req.send().compose(HttpClientResponse::end))
+      .await();
+    Assert.assertTrue(((HttpClientConnection) connection.get()).lastResponseReceivedTimestamp() > 0);
+  }
+
+  @Test
   public void testClientSettings() throws Exception {
     waitFor(2);
     io.vertx.core.http.Http2Settings initialSettings = TestUtils.randomHttp2Settings();
