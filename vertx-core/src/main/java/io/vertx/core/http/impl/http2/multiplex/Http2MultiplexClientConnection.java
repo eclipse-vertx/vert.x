@@ -48,6 +48,7 @@ public class Http2MultiplexClientConnection extends Http2MultiplexConnection<Htt
   private boolean evicted;
   private final long creationTimestamp;
   private long expirationTimestampMillis;
+  private volatile long lastResponseReceivedTimestamp;
 
   public Http2MultiplexClientConnection(Http2MultiplexHandler handler,
                                         ChannelHandlerContext chctx,
@@ -135,6 +136,7 @@ public class Http2MultiplexClientConnection extends Http2MultiplexConnection<Htt
         chctx.writeAndFlush(new DefaultHttp2ResetFrame(Http2Error.PROTOCOL_ERROR.code()));
       } else {
         headersMap.sanitize();
+        lastResponseReceivedTimestamp = System.currentTimeMillis();
         stream.onHeaders(headersMap);
         if (ended) {
           stream.onTrailers();
@@ -197,7 +199,7 @@ public class Http2MultiplexClientConnection extends Http2MultiplexConnection<Htt
 
   @Override
   public long lastResponseReceivedTimestamp() {
-    throw new UnsupportedOperationException();
+    return lastResponseReceivedTimestamp;
   }
 
   @Override
