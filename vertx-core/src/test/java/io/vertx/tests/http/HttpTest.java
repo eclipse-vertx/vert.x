@@ -699,6 +699,58 @@ public abstract class HttpTest extends SimpleHttpTest2 {
   }
 
   @Test
+  public void testPoolConnectionSelection1() throws Exception {
+    testPoolConnectionSelection(0, 1);
+  }
+
+  @Test
+  public void testPoolConnectionSelection2() throws Exception {
+    testPoolConnectionSelection(1, 0);
+  }
+
+  private void testPoolConnectionSelection(int... order) throws Exception {
+    List<HttpServerRequest> requests = Collections.synchronizedList(new ArrayList<>());
+    server.requestHandler(requests::add);
+    startServer(testAddress);
+    client.close().await();
+    // One stream per connection, so two concurrent requests need two connections
+    client = config.forClient()
+      .setMultiplexingLimit(1)
+      .create(vertx, new PoolOptions().setHttp1MaxSize(2).setHttp2MaxSize(2).setHttp3MaxSize(2));
+    List<Future<HttpConnection>> connections = new ArrayList<>();
+    for (int i = 0; i < 2; i++) {
+      connections.add(client.request(requestOptions)
+        .compose(request -> request
+          .send()
+          .compose(response -> response
+            .end()
+            .map(v -> response.request().connection()))));
+      int expected = i + 1;
+      assertWaitUntil(() -> requests.size() == expected);
+    }
+    for (int idx : order) {
+      requests.get(idx).response().end();
+      connections.get(idx).await(10, TimeUnit.SECONDS);
+      // Let the connection return to the pool
+      Thread.sleep(50);
+    }
+    assertNotSame(connections.get(0).result(), connections.get(1).result());
+    // Both connections are now available: the pool has to choose
+    Future<HttpConnection> future = client.request(requestOptions)
+      .compose(request -> request
+        .send()
+        .compose(response -> response
+          .end()
+          .map(v -> response.request().connection())));
+    assertWaitUntil(() -> requests.size() == 3 || future.failed());
+    if (future.succeeded() || !future.isComplete()) {
+      requests.get(2).response().end();
+    }
+    HttpConnection connection = future.await(10, TimeUnit.SECONDS);
+    assertSame(connections.get(1).result(), connection);
+  }
+
+  @Test
   public void testIllegalRequestURIValidationDisabled() throws Exception {
     List<String> received = Collections.synchronizedList(new ArrayList<>());
     server.requestHandler(req -> {
