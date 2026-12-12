@@ -108,7 +108,7 @@ public interface HttpClientConnection extends HttpConnection {
   Object metric();
 
   /**
-   * @return the timestamp of the last received response - this is used for LIFO connection pooling
+   * @return the timestamp of the last received response, {@code 0} when unused - used for pool connection selection
    */
   long lastResponseReceivedTimestamp();
 
