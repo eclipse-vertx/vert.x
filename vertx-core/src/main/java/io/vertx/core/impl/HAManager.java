@@ -504,6 +504,7 @@ public class HAManager {
     try {
       latch.await(30, TimeUnit.SECONDS);
     } catch (InterruptedException ignore) {
+      Thread.currentThread().interrupt();
     }
   }
 
@@ -538,6 +539,7 @@ public class HAManager {
         throw new VertxException("Timed out waiting for redeploy on failover");
       }
     } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
       throw new IllegalStateException(e);
     }
   }

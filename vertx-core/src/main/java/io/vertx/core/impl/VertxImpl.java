@@ -944,6 +944,7 @@ public class VertxImpl implements VertxInternal, MetricsProvider {
         try {
           virtualThreadExecutor.awaitTermination(10, TimeUnit.SECONDS);
         } catch (InterruptedException ignore) {
+          Thread.currentThread().interrupt();
         }
       }
 
