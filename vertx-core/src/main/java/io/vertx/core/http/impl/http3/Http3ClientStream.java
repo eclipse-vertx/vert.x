@@ -113,8 +113,8 @@ public class Http3ClientStream extends Http3Stream<Http3ClientStream, Http3Clien
 
   @Override
   protected void handleClose() {
+    connection.onStreamClosed();
     super.handleClose();
-    connection.refresh();
   }
 
   @Override

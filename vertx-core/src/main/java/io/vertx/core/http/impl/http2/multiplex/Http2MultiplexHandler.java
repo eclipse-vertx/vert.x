@@ -290,7 +290,7 @@ public final class Http2MultiplexHandler extends ChannelDuplexHandler implements
   public void onStreamClosed(Http2Stream stream) {
     if (connection instanceof Http2MultiplexClientConnection) {
       Http2MultiplexClientConnection clientConnection = (Http2MultiplexClientConnection) connection;
-      clientConnection.refresh();
+      clientConnection.onStreamClosed();
     }
   }
 
