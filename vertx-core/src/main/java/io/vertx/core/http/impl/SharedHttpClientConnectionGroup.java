@@ -43,22 +43,16 @@ import java.util.function.Function;
 class SharedHttpClientConnectionGroup extends ManagedResource {
 
   /**
-   * LIFO pool selector.
+   * Select the last available connection that has already been used, otherwise the first available connection.
    */
-  private static final BiFunction<PoolWaiter<HttpClientConnection>, List<PoolConnection<HttpClientConnection>>, PoolConnection<HttpClientConnection>> LIFO_SELECTOR = (waiter, connections) -> {
+  private static final BiFunction<PoolWaiter<HttpClientConnection>, List<PoolConnection<HttpClientConnection>>, PoolConnection<HttpClientConnection>> DEFAULT_SELECTOR = (waiter, connections) -> {
     int size = connections.size();
     PoolConnection<HttpClientConnection> selected = null;
-    long last = 0L;
     for (int i = 0; i < size; i++) {
       PoolConnection<HttpClientConnection> pooled = connections.get(i);
       if (pooled.available() > 0) {
-        HttpClientConnection conn = pooled.get();
-        if (selected == null) {
+        if (selected == null || pooled.get().lastResponseReceivedTimestamp() > 0L) {
           selected = pooled;
-        } else {
-          if (conn.lastResponseReceivedTimestamp() > last) {
-            selected = pooled;
-          }
         }
       }
     }
@@ -204,7 +198,7 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
         .withMaxSizes(new int[]{http1MaxSize, http2MaxSize})
         .withMaxWaiters(queueMaxSize)
         .withConnectionChecker(this::checkConnection)
-        .withConnectionSelector(LIFO_SELECTOR)
+        .withConnectionSelector(DEFAULT_SELECTOR)
         .withContextProvider(contextProvider)
         .build();
     }
@@ -227,7 +221,7 @@ class SharedHttpClientConnectionGroup extends ManagedResource {
         .withMaxSizes(new int[]{http3MaxSize})
         .withMaxWaiters(queueMaxSize)
         .withConnectionChecker(this::checkConnection)
-        .withConnectionSelector(LIFO_SELECTOR)
+        .withConnectionSelector(DEFAULT_SELECTOR)
         .withContextProvider(contextProvider)
         .build();
     }
