@@ -2363,6 +2363,17 @@ then connect to the server:
 {@link examples.HttpExamples#clientWebSocketConfigurationAndConnect}
 ----
 
+You can set a handshake timeout, the connect fails when the WebSocket handshake does not complete in time.
+
+[source,$lang]
+----
+{@link examples.HttpExamples#clientWebSocketHandshakeTimeout}
+----
+
+By default, there is no handshake timeout.
+
+The timeout starts when the connection to the server is established.
+
 By default, the client sets the `origin` header to the server host, e.g http://www.example.com. Some servers will refuse
 such request, you can configure the client to not set this header.
 

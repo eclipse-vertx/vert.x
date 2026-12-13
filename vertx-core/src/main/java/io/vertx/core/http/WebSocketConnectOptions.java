@@ -10,7 +10,6 @@
  */
 package io.vertx.core.http;
 
-import io.netty.handler.codec.http.websocketx.WebSocketHandshakeException;
 import io.vertx.codegen.annotations.DataObject;
 import io.vertx.codegen.annotations.GenIgnore;
 import io.vertx.codegen.json.annotations.JsonGen;
@@ -203,8 +202,10 @@ public class WebSocketConnectOptions extends RequestOptions {
   }
 
   /**
-   * Sets the amount of time after which if the WebSocket handshake does not happen within the timeout period an
-   * {@link WebSocketHandshakeException} will be passed to the exception handler and the connection will be closed.
+   * Sets the generic timeout of the WebSocket connect.
+   *
+   * <p> For a WebSocket connect, this configures the WebSocket handshake timeout only, it is equivalent to
+   * {@link #setHandshakeTimeout(long)}.
    *
    * @param timeout the amount of time in milliseconds.
    * @return a reference to this, so the API can be used fluently
@@ -214,11 +215,49 @@ public class WebSocketConnectOptions extends RequestOptions {
     return (WebSocketConnectOptions) super.setTimeout(timeout);
   }
 
+  /**
+   * @return the maximum amount of time in milliseconds the WebSocket handshake can take
+   * @see #setHandshakeTimeout(long)
+   */
+  @GenIgnore
+  public long getHandshakeTimeout() {
+    return getTimeout();
+  }
+
+  /**
+   * Sets the WebSocket handshake timeout, it overrides the default value configured by
+   * {@link WebSocketClientOptions#setHandshakeTimeout(long)}.
+   *
+   * @param timeout the amount of time in milliseconds.
+   * @return a reference to this, so the API can be used fluently
+   */
+  @GenIgnore
+  public WebSocketConnectOptions setHandshakeTimeout(long timeout) {
+    return setTimeout(timeout);
+  }
+
+  /**
+   * This timeout is not used by the WebSocket client: setting it has no effect on a WebSocket connect, use
+   * {@link #setHandshakeTimeout(long)} to bound the WebSocket handshake.
+   *
+   * @param timeout the amount of time in milliseconds.
+   * @return a reference to this, so the API can be used fluently
+   */
   @Override
   public WebSocketConnectOptions setConnectTimeout(long timeout) {
     return (WebSocketConnectOptions) super.setConnectTimeout(timeout);
   }
 
+  /**
+   * For a WebSocket connect, this is not an idle timeout: when set, it configures the WebSocket handshake timeout
+   * and takes precedence over {@link #setHandshakeTimeout(long)}.
+   *
+   * <p> Prefer {@link #setHandshakeTimeout(long)} to bound the WebSocket handshake and
+   * {@link WebSocketClientOptions#setIdleTimeout(int)} to configure the idle timeout of the WebSocket connections.
+   *
+   * @param timeout the amount of time in milliseconds.
+   * @return a reference to this, so the API can be used fluently
+   */
   @Override
   public WebSocketConnectOptions setIdleTimeout(long timeout) {
     return (WebSocketConnectOptions) super.setIdleTimeout(timeout);

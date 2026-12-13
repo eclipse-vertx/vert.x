@@ -77,6 +77,16 @@ public class WebSocketClientOptionsConverter {
             obj.setClosingTimeout(((Number)member.getValue()).intValue());
           }
           break;
+        case "handshakeTimeout":
+          if (member.getValue() instanceof Number) {
+            obj.setHandshakeTimeout(((Number)member.getValue()).longValue());
+          }
+          break;
+        case "handshakeTimeoutUnit":
+          if (member.getValue() instanceof String) {
+            obj.setHandshakeTimeoutUnit(java.util.concurrent.TimeUnit.valueOf((String)member.getValue()));
+          }
+          break;
         case "shared":
           if (member.getValue() instanceof Boolean) {
             obj.setShared((Boolean)member.getValue());
@@ -111,6 +121,10 @@ public class WebSocketClientOptionsConverter {
     json.put("compressionAllowClientNoContext", obj.getCompressionAllowClientNoContext());
     json.put("compressionRequestServerNoContext", obj.getCompressionRequestServerNoContext());
     json.put("closingTimeout", obj.getClosingTimeout());
+    json.put("handshakeTimeout", obj.getHandshakeTimeout());
+    if (obj.getHandshakeTimeoutUnit() != null) {
+      json.put("handshakeTimeoutUnit", obj.getHandshakeTimeoutUnit().name());
+    }
     json.put("shared", obj.isShared());
     if (obj.getName() != null) {
       json.put("name", obj.getName());

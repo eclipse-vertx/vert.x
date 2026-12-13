@@ -1803,6 +1803,77 @@ public class WebSocketTest extends VertxTestBase2 {
   }
 
   @Test
+  public void testClientHandshakeTimeout(Checkpoint checkpoint) throws Exception {
+    testHandshakeTimeout(
+      new WebSocketClientOptions().setHandshakeTimeout(1),
+      new WebSocketConnectOptions(),
+      checkpoint);
+  }
+
+  @Test
+  public void testConnectHandshakeTimeout(Checkpoint checkpoint) throws Exception {
+    testHandshakeTimeout(
+      new WebSocketClientOptions(),
+      new WebSocketConnectOptions().setHandshakeTimeout(1000),
+      checkpoint);
+  }
+
+  @Test
+  public void testConnectHandshakeTimeoutOverridesClientHandshakeTimeout(Checkpoint checkpoint) throws Exception {
+    testHandshakeTimeout(
+      new WebSocketClientOptions().setHandshakeTimeout(1).setHandshakeTimeoutUnit(TimeUnit.HOURS),
+      new WebSocketConnectOptions().setHandshakeTimeout(1000),
+      checkpoint);
+  }
+
+  @Test
+  public void testConnectIdleTimeoutOverridesHandshakeTimeout(Checkpoint checkpoint) throws Exception {
+    testHandshakeTimeout(
+      new WebSocketClientOptions(),
+      new WebSocketConnectOptions().setHandshakeTimeout(3_600_000).setIdleTimeout(1000),
+      checkpoint);
+  }
+
+  private void testHandshakeTimeout(WebSocketClientOptions clientOptions, WebSocketConnectOptions connectOptions, Checkpoint checkpoint) throws Exception {
+    // The server keeps sending response headers, which defeats an idle timeout
+    NetServer server = vertx.createNetServer()
+      .connectHandler(so -> {
+        so.write("HTTP/1.1 101 Switching Protocols\r\n");
+        vertx.setPeriodic(250, id -> so.write("X-Dribble: x\r\n"));
+      })
+      .listen(1234, DEFAULT_HTTP_HOST)
+      .await(20, TimeUnit.SECONDS);
+    client = vertx.createWebSocketClient(clientOptions);
+    connectOptions
+      .setPort(1234)
+      .setHost(DEFAULT_HTTP_HOST)
+      .setURI("/");
+    client.connect(connectOptions).onComplete(TestUtils.onFailure(err -> {
+      assertEquals(WebSocketHandshakeException.class, err.getClass());
+      checkpoint.succeed();
+    }));
+    checkpoint.awaitSuccess();
+  }
+
+  @Test
+  public void testConnectTimeoutIsIgnored() throws Exception {
+    server = vertx.createHttpServer()
+      .webSocketHandshakeHandler(handshake -> vertx.setTimer(500, id -> handshake.accept()))
+      .webSocketHandler(ws -> {
+      });
+    server
+      .listen(DEFAULT_HTTP_PORT, DEFAULT_HTTP_HOST)
+      .await();
+    client = vertx.createWebSocketClient();
+    WebSocketConnectOptions options = new WebSocketConnectOptions()
+      .setPort(DEFAULT_HTTP_PORT)
+      .setHost(DEFAULT_HTTP_HOST)
+      .setURI("/")
+      .setConnectTimeout(100);
+    client.connect(options).await(20, TimeUnit.SECONDS);
+  }
+
+  @Test
   public void testHandshakeTimeoutDoesNotFire(Checkpoint checkpoint) {
     server = vertx.createHttpServer()
       .webSocketHandler(ws -> {
