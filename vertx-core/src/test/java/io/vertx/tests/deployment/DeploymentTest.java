@@ -48,6 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static io.vertx.test.core.FutureAssert.assertThat;
@@ -602,6 +603,68 @@ public class DeploymentTest extends VertxTestBase2 {
     // Now they're deployed, undeploy them
     vertx.undeploy(parentDepID.get()).await();
     Assert.assertTrue(parentStopCalled.get());
+  }
+
+  @Test
+  public void testChildUndeploymentReverseOrder() {
+    testChildUndeploymentReverseOrder(null, vertx::undeploy);
+  }
+
+  @Test
+  public void testChildUndeploymentReverseOrderOnClose() {
+    testChildUndeploymentReverseOrder(null, id -> vertx.close());
+  }
+
+  @Test
+  public void testChildUndeploymentFailure() {
+    Exception failure = new Exception();
+    testChildUndeploymentReverseOrder(failure, id -> assertThat(vertx.undeploy(id))
+      .isFailure()
+      .peek(err -> Assert.assertSame(failure, err)));
+  }
+
+  @Test
+  public void testChildUndeploymentFailureOnClose() {
+    testChildUndeploymentReverseOrder(new Exception(), id -> vertx.close());
+  }
+
+  private void testChildUndeploymentReverseOrder(Exception middleStopFailure, Function<String, Future<?>> undeploy) {
+    List<String> events = Collections.synchronizedList(new ArrayList<>());
+    String id = vertx.deployVerticle(new MyAsyncVerticle(startPromise -> deployChildren(events, middleStopFailure)
+      .<Void>mapEmpty()
+      .onComplete(startPromise), Promise::complete)).await();
+    undeploy.apply(id).await();
+    Assert.assertEquals(Arrays.asList("stop 2", "stopped 2", "stop 1", "stopped 1", "stop 0", "stopped 0"), events);
+  }
+
+  @Test
+  public void testChildUndeploymentReverseOrderOnParentFailure() {
+    List<String> events = Collections.synchronizedList(new ArrayList<>());
+    assertThat(vertx.deployVerticle(new MyAsyncVerticle(startPromise -> deployChildren(events, null)
+      .compose(v -> Future.<Void>failedFuture("Undeployed"))
+      .onComplete(startPromise), Promise::complete)))
+      .isFailure()
+      .await();
+    Assert.assertEquals(Arrays.asList("stop 2", "stopped 2", "stop 1", "stopped 1", "stop 0", "stopped 0"), events);
+  }
+
+  private Future<?> deployChildren(List<String> events, Exception middleStopFailure) {
+    Future<?> fut = Future.succeededFuture();
+    for (int i = 0; i < 3; i++) {
+      int index = i;
+      fut = fut.compose(v -> vertx.deployVerticle(new MyAsyncVerticle(Promise::complete, stopPromise -> {
+        events.add("stop " + index);
+        vertx.setTimer(50, id -> {
+          events.add("stopped " + index);
+          if (index == 1 && middleStopFailure != null) {
+            stopPromise.fail(middleStopFailure);
+          } else {
+            stopPromise.complete();
+          }
+        });
+      })));
+    }
+    return fut;
   }
 
   @Test

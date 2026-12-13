@@ -22,6 +22,7 @@ import io.vertx.core.internal.logging.LoggerFactory;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -168,7 +169,7 @@ public class DefaultDeploymentManager implements DeploymentManager {
     private final Deployment deployment;
     private final DeploymentContext parent;
     private final String deploymentID;
-    private final Set<DeploymentContext> children = ConcurrentHashMap.newKeySet();
+    private final Deque<DeploymentContext> children = new ConcurrentLinkedDeque<>();
     private int status = ST_DEPLOYED;
     private volatile boolean child;
 
@@ -200,16 +201,24 @@ public class DefaultDeploymentManager implements DeploymentManager {
     }
 
     private synchronized Future<?> doUndeployChildren(ContextInternal undeployingContext) {
-      if (!children.isEmpty()) {
-        List<Future<?>> childFuts = new ArrayList<>();
-        for (DeploymentContext childDeployment: new HashSet<>(children)) {
-          childFuts.add(childDeployment
-            .undeploy(undeployingContext)
-            .andThen(ar -> children.remove(childDeployment)));
-        }
-        return Future.all(childFuts);
+      Promise<Void> promise = Promise.promise();
+      undeployChildrenFromLast(undeployingContext, promise, null);
+      return promise.future();
+    }
+
+    // Newest first and one at a time, so a child can still rely on the children deployed before it while it stops.
+    // A failure is reported once all the children are undeployed, so that closing Vert.x waits for all of them.
+    private void undeployChildrenFromLast(ContextInternal undeployingContext, Promise<Void> promise, Throwable failure) {
+      DeploymentContext childDeployment = children.peekLast();
+      if (childDeployment != null) {
+        childDeployment
+          .undeploy(undeployingContext)
+          .onComplete(ar -> {
+            children.remove(childDeployment);
+            undeployChildrenFromLast(undeployingContext, promise, failure != null ? failure : ar.cause());
+          });
       } else {
-        return Future.succeededFuture();
+        promise.complete(null, failure);
       }
     }
 
