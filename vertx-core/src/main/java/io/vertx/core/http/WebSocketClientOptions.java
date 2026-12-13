@@ -76,6 +76,16 @@ public class WebSocketClientOptions extends ClientOptionsBase {
   public static final int DEFAULT_CLOSING_TIMEOUT = 10;
 
   /**
+   * Default WebSocket handshake timeout = 0 (no timeout)
+   */
+  public static final long DEFAULT_HANDSHAKE_TIMEOUT = 0L;
+
+  /**
+   * Default WebSocket handshake timeout time unit = SECONDS
+   */
+  public static final TimeUnit DEFAULT_HANDSHAKE_TIMEOUT_TIME_UNIT = TimeUnit.SECONDS;
+
+  /**
    * The default value for maximum WebSocket frame size = 65536 bytes
    */
   public static final int DEFAULT_MAX_FRAME_SIZE = 65536;
@@ -103,6 +113,8 @@ public class WebSocketClientOptions extends ClientOptionsBase {
   private boolean allowClientNoContext;
   private boolean requestServerNoContext;
   private int closingTimeout;
+  private long handshakeTimeout;
+  private TimeUnit handshakeTimeoutUnit;
   private boolean shared;
   private String name;
 
@@ -134,6 +146,8 @@ public class WebSocketClientOptions extends ClientOptionsBase {
     this.compressionLevel = other.compressionLevel;
     this.requestServerNoContext = other.requestServerNoContext;
     this.closingTimeout = other.closingTimeout;
+    this.handshakeTimeout = other.handshakeTimeout;
+    this.handshakeTimeoutUnit = other.handshakeTimeoutUnit;
     this.shared = other.shared;
     this.name = other.name;
   }
@@ -163,6 +177,8 @@ public class WebSocketClientOptions extends ClientOptionsBase {
     allowClientNoContext = DEFAULT_ALLOW_CLIENT_NO_CONTEXT;
     requestServerNoContext = DEFAULT_REQUEST_SERVER_NO_CONTEXT;
     closingTimeout = DEFAULT_CLOSING_TIMEOUT;
+    handshakeTimeout = DEFAULT_HANDSHAKE_TIMEOUT;
+    handshakeTimeoutUnit = DEFAULT_HANDSHAKE_TIMEOUT_TIME_UNIT;
     shared = DEFAULT_SHARED;
     name = DEFAULT_NAME;
   }
@@ -427,6 +443,55 @@ public class WebSocketClientOptions extends ClientOptionsBase {
    */
   public WebSocketClientOptions setClosingTimeout(int closingTimeout) {
     this.closingTimeout = closingTimeout;
+    return this;
+  }
+
+  /**
+   * @return the WebSocket handshake timeout, in time unit specified by {@link #getHandshakeTimeoutUnit()}.
+   */
+  public long getHandshakeTimeout() {
+    return handshakeTimeout;
+  }
+
+  /**
+   * Set the maximum amount of time the WebSocket handshake can take, default time unit is seconds. Zero means
+   * no timeout, which is the default.
+   *
+   * <p> The timeout starts when the connection to the server is established, when the handshake has not completed
+   * in time the connection is closed and the connect future is failed with a {@code WebSocketHandshakeException}.
+   * Unlike the idle timeout, this is an absolute bound that is not reset when the server sends data.
+   *
+   * <p> This is the default for the WebSocket created by this client, it can be overridden for a given WebSocket
+   * with {@link WebSocketConnectOptions#setHandshakeTimeout(long)}.
+   *
+   * <p> If you want change default time unit, use {@link #setHandshakeTimeoutUnit(TimeUnit)}
+   *
+   * @param handshakeTimeout the handshake timeout
+   * @return a reference to this, so the API can be used fluently
+   */
+  public WebSocketClientOptions setHandshakeTimeout(long handshakeTimeout) {
+    if (handshakeTimeout < 0) {
+      throw new IllegalArgumentException("handshakeTimeout must be >= 0");
+    }
+    this.handshakeTimeout = handshakeTimeout;
+    return this;
+  }
+
+  /**
+   * @return the WebSocket handshake timeout unit.
+   */
+  public TimeUnit getHandshakeTimeoutUnit() {
+    return handshakeTimeoutUnit;
+  }
+
+  /**
+   * Set the WebSocket handshake timeout unit. If not specified, default is seconds.
+   *
+   * @param handshakeTimeoutUnit specify time unit.
+   * @return a reference to this, so the API can be used fluently
+   */
+  public WebSocketClientOptions setHandshakeTimeoutUnit(TimeUnit handshakeTimeoutUnit) {
+    this.handshakeTimeoutUnit = Objects.requireNonNull(handshakeTimeoutUnit);
     return this;
   }
 
