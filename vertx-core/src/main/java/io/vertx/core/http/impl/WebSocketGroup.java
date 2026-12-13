@@ -106,8 +106,8 @@ class WebSocketGroup extends ManagedResource {
           return;
         }
         long timeout = Math.max(connectOptions.getTimeout(), 0L);
-        if (connectOptions.getIdleTimeout() >= 0L) {
-          timeout = connectOptions.getIdleTimeout();
+        if (timeout == 0L) {
+          timeout = options.getHandshakeTimeoutUnit().toMillis(options.getHandshakeTimeout());
         }
         Http1ClientConnection ci = (Http1ClientConnection) c;
         ci.toWebSocket(
