@@ -1682,6 +1682,26 @@ public class HttpExamples {
       });
   }
 
+  public void clientWebSocketHandshakeTimeout(Vertx vertx, String host, int port, String requestUri) {
+    // Default for the WebSockets created by this client
+    WebSocketClientOptions clientOptions = new WebSocketClientOptions()
+      .setHandshakeTimeout(10)
+      .setHandshakeTimeoutUnit(TimeUnit.SECONDS);
+    WebSocketClient client = vertx.createWebSocketClient(clientOptions);
+
+    // Override for a specific WebSocket, in milliseconds
+    WebSocketConnectOptions connectOptions = new WebSocketConnectOptions()
+      .setHost(host)
+      .setPort(port)
+      .setURI(requestUri)
+      .setHandshakeTimeout(5000);
+    client
+      .connect(connectOptions)
+      .onFailure(err -> {
+        System.out.println("Could not connect: " + err.getMessage());
+      });
+  }
+
   public void clientWebSocketDisableOriginHeader(WebSocketClient client, String host, int port, String requestUri) {
     WebSocketConnectOptions options = new WebSocketConnectOptions()
       .setHost(host)
