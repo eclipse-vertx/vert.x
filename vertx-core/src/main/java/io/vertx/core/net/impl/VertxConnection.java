@@ -75,6 +75,7 @@ public class VertxConnection extends ConnectionBase {
   private ScheduledFuture<?> shutdownTimeout;
   private ChannelPromise shutdown;
   private boolean closeForcibly;
+  private ScheduledFuture<?> closeForciblyTimeout;
   private ChannelPromise closeSent;
 
   public VertxConnection(ContextInternal context, ChannelHandlerContext chctx) {
@@ -113,7 +114,20 @@ public class VertxConnection extends ConnectionBase {
         closeForcibly = true;
         handleShutdown(shutdownEvent.timeout(), promise);
       } else {
-        log.debug("Client shutdown after connection shutdown, ignoring ShutdownEvent");
+        // A graceful close may already be waiting for queued writes to flush to a peer
+        // that stopped reading. Escalate instead of ignoring the event, otherwise the
+        // client close/shutdown (and anything waiting on it) never completes.
+        closeForcibly = true;
+        ChannelPromise closePromise = closeSent;
+        if (closePromise != null) {
+          Duration timeout = shutdownEvent.timeout();
+          if (timeout.isZero()) {
+            chctx.close(closePromise);
+          } else if (closeForciblyTimeout == null) {
+            closeForciblyTimeout = chctx.executor().schedule(() -> chctx.close(closePromise),
+              timeout.toMillis(), TimeUnit.MILLISECONDS);
+          }
+        }
       }
     } else {
       // Will release the event if needed
@@ -234,6 +248,11 @@ public class VertxConnection extends ConnectionBase {
       if (!draining) {
         writeClose(promise);
       }
+    } else if (closeForcibly) {
+      // The first close is waiting for a flush that may never happen: force it now
+      // instead of waiting for the same flush a second time.
+      completeWhenChannelIsClosed(promise);
+      chctx.close(closeSent);
     } else {
       completeWhenChannelIsClosed(promise);
     }
@@ -267,6 +286,10 @@ public class VertxConnection extends ConnectionBase {
     ScheduledFuture<?> timeout = shutdownTimeout;
     if (timeout != null) {
       timeout.cancel(false);
+    }
+    ScheduledFuture<?> forciblyTimeout = closeForciblyTimeout;
+    if (forciblyTimeout != null) {
+      forciblyTimeout.cancel(false);
     }
     outboundWriteQueue.close();
     super.handleClosed();

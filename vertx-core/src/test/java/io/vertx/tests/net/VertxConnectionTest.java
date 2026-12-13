@@ -688,6 +688,81 @@ public class VertxConnectionTest extends VertxTestBase {
   }
 
   @Test
+  public void testShutdownEventEscalatesCloseWaitingForFlush() {
+    AtomicBoolean channelClosed = new AtomicBoolean();
+    AtomicBoolean opClosed = new AtomicBoolean();
+    EmbeddedChannel channel = channel((ctx, chctx) -> new VertxConnection(ctx, chctx) {
+      @Override
+      protected void handleEvent(Object event) {
+        if ("test".equals(event)) {
+          while (channel.isWritable()) {
+            chctx.write(Unpooled.copiedBuffer(TestUtils.randomAlphaString(1024), StandardCharsets.UTF_8));
+          }
+          close().onComplete(ar -> opClosed.set(true));
+        } else {
+          super.handleEvent(event);
+        }
+      }
+      @Override
+      protected void handleClosed() {
+        channelClosed.set(true);
+        super.handleClosed();
+      }
+    });
+    // The peer never reads: flushes go nowhere, so the graceful close waits forever
+    channel.pipeline().addFirst(new ChannelOutboundHandlerAdapter() {
+      @Override
+      public void flush(ChannelHandlerContext ctx) throws Exception {
+      }
+    });
+    channel.pipeline().fireUserEventTriggered("test");
+    assertFalse(channelClosed.get());
+    assertTrue(channel.isActive());
+    // A client close (zero timeout shutdown) must escalate the pending graceful close
+    channel.pipeline().fireUserEventTriggered(new ShutdownEvent(Duration.ZERO));
+    assertTrue(channelClosed.get());
+    assertTrue(opClosed.get());
+    assertFalse(channel.isActive());
+  }
+
+  @Test
+  public void testShutdownEventTimeoutEscalatesCloseWaitingForFlush() {
+    AtomicBoolean channelClosed = new AtomicBoolean();
+    EmbeddedChannel channel = channel((ctx, chctx) -> new VertxConnection(ctx, chctx) {
+      @Override
+      protected void handleEvent(Object event) {
+        if ("test".equals(event)) {
+          while (channel.isWritable()) {
+            chctx.write(Unpooled.copiedBuffer(TestUtils.randomAlphaString(1024), StandardCharsets.UTF_8));
+          }
+          close();
+        } else {
+          super.handleEvent(event);
+        }
+      }
+      @Override
+      protected void handleClosed() {
+        channelClosed.set(true);
+        super.handleClosed();
+      }
+    });
+    channel.pipeline().addFirst(new ChannelOutboundHandlerAdapter() {
+      @Override
+      public void flush(ChannelHandlerContext ctx) throws Exception {
+      }
+    });
+    channel.pipeline().fireUserEventTriggered("test");
+    assertFalse(channelClosed.get());
+    channel.pipeline().fireUserEventTriggered(new ShutdownEvent(100, TimeUnit.MILLISECONDS));
+    assertFalse(channelClosed.get());
+    assertTrue(channel.isActive());
+    channel.advanceTimeBy(100, TimeUnit.MILLISECONDS);
+    channel.runScheduledPendingTasks();
+    assertTrue(channelClosed.get());
+    assertFalse(channel.isActive());
+  }
+
+  @Test
   public void testCloseForciblyWhenNotWritable() {
     AtomicBoolean channelClosed = new AtomicBoolean();
     AtomicBoolean written = new AtomicBoolean();
