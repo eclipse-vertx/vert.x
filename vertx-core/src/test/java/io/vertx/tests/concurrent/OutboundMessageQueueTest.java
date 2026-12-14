@@ -415,4 +415,38 @@ public class OutboundMessageQueueTest extends VertxTestBase {
     assertFalse(queue.isWritable());
   }
 
+  @Test
+  public void testAddRacingWithClose() throws Exception {
+    for (int i = 0; i < 5_000; i++) {
+      AtomicInteger written = new AtomicInteger();
+      AtomicInteger handled = new AtomicInteger();
+      AtomicBoolean closed = new AtomicBoolean();
+      queue = new OutboundMessageQueue<>(eventLoop) {
+        @Override
+        public boolean test(Integer msg) {
+          if (handled.incrementAndGet() == 10) {
+            close();
+            closed.set(true);
+          }
+          return true;
+        }
+        @Override
+        protected void handleRelease(Integer msg) {
+          handled.incrementAndGet();
+        }
+      };
+      Thread writer = new Thread(() -> {
+        while (!closed.get()) {
+          queue.add(0);
+          written.incrementAndGet();
+        }
+      });
+      writer.start();
+      writer.join();
+      CountDownLatch flushed = new CountDownLatch(1);
+      eventLoop.execute(flushed::countDown);
+      flushed.await();
+      assertEquals(written.get(), handled.get());
+    }
+  }
 }

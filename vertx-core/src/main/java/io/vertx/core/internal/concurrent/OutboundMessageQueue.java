@@ -128,10 +128,11 @@ public class OutboundMessageQueue<M> implements Predicate<M>, MessagePassingQueu
 
   private void drain() {
     if (closed) {
-      return;
+      releaseMessages();
+    } else {
+      assert(draining == 0);
+      drainMessageQueue();
     }
-    assert(draining == 0);
-    drainMessageQueue();
   }
 
   /**
