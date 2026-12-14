@@ -19,6 +19,7 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
@@ -328,5 +329,40 @@ public class OutboundMessageQueueTest extends VertxTestBase {
       });
     });
     await();
+  }
+
+  @Test
+  public void testWriteRacingWithClose() throws Exception {
+    for (int i = 0; i < 1_000; i++) {
+      AtomicInteger written = new AtomicInteger();
+      AtomicInteger handled = new AtomicInteger();
+      AtomicBoolean closed = new AtomicBoolean();
+      queue = new OutboundMessageQueue<>(eventLoop) {
+        @Override
+        public boolean test(Integer msg) {
+          if (handled.incrementAndGet() == 10) {
+            close();
+            closed.set(true);
+          }
+          return true;
+        }
+        @Override
+        protected void handleDispose(Integer msg) {
+          handled.incrementAndGet();
+        }
+      };
+      Thread writer = new Thread(() -> {
+        while (!closed.get()) {
+          queue.write(0);
+          written.incrementAndGet();
+        }
+      });
+      writer.start();
+      writer.join();
+      CountDownLatch flushed = new CountDownLatch(1);
+      eventLoop.execute(flushed::countDown);
+      flushed.await();
+      assertEquals(written.get(), handled.get());
+    }
   }
 }
