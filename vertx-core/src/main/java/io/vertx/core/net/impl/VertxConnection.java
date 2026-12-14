@@ -268,6 +268,26 @@ public class VertxConnection extends ConnectionBase {
     }
   }
 
+  /**
+   * This method is exclusively called by {@code VertxHandler} to signal the channel is inactive on the event-loop thread.
+   */
+  final void handleChannelInactive() {
+    Deque<Object> messages = pending;
+    if (messages != null && !messages.isEmpty()) {
+      reentrant = true;
+      try {
+        Object msg;
+        while ((msg = messages.poll()) != null) {
+          handleMessage(msg);
+        }
+      } finally {
+        reentrant = false;
+      }
+      handleReadComplete();
+    }
+    handleClosed();
+  }
+
   protected void handleClosed() {
     ScheduledFuture<?> timeout = shutdownTimeout;
     if (timeout != null) {

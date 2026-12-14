@@ -199,7 +199,7 @@ public class Http1ServerConnection extends Http1Connection implements HttpServer
 
   public void handleMessage(Object msg) {
     assert msg != null;
-    if (requestInProgress == null && (shutdownInitiated != null || wantClose)) {
+    if (requestInProgress == null ? (shutdownInitiated != null || wantClose) : (responseInProgress != null && responseInProgress != requestInProgress)) {
       ReferenceCountUtil.release(msg);
       return;
     }

@@ -191,7 +191,9 @@ public final class WebSocketConnectionImpl extends VertxConnection {
     }
     if (frame.isClose()) {
       closeReceived = true;
-      if (!closeSent) {
+      if (!chctx.channel().isActive()) {
+        // The frame was held by the paused connection until the connection closed: it cannot be echoed
+      } else if (!closeSent) {
         close(closeFrame(frame.closeStatusCode(), frame.closeReason())); // Reason
       } else {
         if (server) {

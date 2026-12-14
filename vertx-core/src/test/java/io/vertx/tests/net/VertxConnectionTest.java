@@ -904,6 +904,23 @@ public class VertxConnectionTest extends VertxTestBase {
   }
 
   @Test
+  public void testDeliverPendingMessagesOnClose() {
+    List<Object> receivedMessages = new ArrayList<>();
+    MessageFactory factory = new MessageFactory();
+    EmbeddedChannel ch = new EmbeddedChannel();
+    ChannelPipeline pipeline = ch.pipeline();
+    pipeline.addLast(VertxHandler.create(chctx -> new TestConnection(chctx)));
+    TestConnection connection = (TestConnection) pipeline.get(VertxHandler.class).getConnection();
+    connection.handler = receivedMessages::add;
+    connection.pause();
+    Message msg = factory.next();
+    ch.writeInbound(msg);
+    assertEquals(Collections.emptyList(), receivedMessages);
+    ch.close();
+    assertEquals(List.of(msg), receivedMessages);
+  }
+
+  @Test
   public void testConsolidatesFlushesWhenResuming() {
     MessageFactory factory = new MessageFactory();
     EmbeddedChannel ch = new EmbeddedChannel() {

@@ -157,7 +157,7 @@ public final class VertxHandler<C extends VertxConnection> extends ChannelDuplex
 
   @Override
   public void channelInactive(ChannelHandlerContext chctx) {
-    conn.handleClosed();
+    conn.handleChannelInactive();
   }
 
   @Override

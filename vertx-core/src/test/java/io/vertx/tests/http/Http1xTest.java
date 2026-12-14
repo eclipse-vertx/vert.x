@@ -102,6 +102,88 @@ public class Http1xTest extends HttpTest {
   }
 
   @Test
+  public void testPausedClientResponseIsDeliveredAfterServerClose() throws Exception {
+    int length = 147456;
+    Buffer expected = TestUtils.randomBuffer(length);
+    NetServer server = vertx.createNetServer().connectHandler(so -> {
+      AtomicBoolean sent = new AtomicBoolean();
+      so.handler(buff -> {
+        if (sent.compareAndSet(false, true)) {
+          so.write("" +
+            "HTTP/1.1 200 OK\r\n" +
+            "Content-Length: " + length + "\r\n" +
+            "\r\n");
+          so.write(expected);
+          so.close();
+        }
+      });
+    });
+    server
+      .listen(testAddress)
+      .await();
+    Buffer body = client
+      .request(requestOptions)
+      .compose(req -> req
+        .send()
+        .compose(resp -> {
+          // Composition runs this on the response event-loop, before any body chunk is dispatched
+          Promise<Buffer> result = Promise.promise();
+          Buffer received = Buffer.buffer();
+          resp.pause();
+          resp.handler(received::appendBuffer);
+          resp.endHandler(v -> result.tryComplete(received));
+          req.connection().closeHandler(v -> {
+            // The connection is closed while a part of the body has not been delivered to the response yet
+            resp.resume();
+            vertx.setTimer(2000, id -> {
+              result.tryFail("Response ended prematurely: received " + received.length() + " of " + length + " bytes");
+            });
+          });
+          return result.future();
+        }))
+      .await(20, TimeUnit.SECONDS);
+    assertEquals(expected, body);
+  }
+
+  @Test
+  // Reproducer for https://github.com/eclipse-vertx/vert.x/issues/6660
+  public void testPausedServerRequestIsDeliveredAfterClientClose() throws Exception {
+    int length = 147456;
+    Buffer expected = TestUtils.randomBuffer(length);
+    Promise<Buffer> result = Promise.promise();
+    server.requestHandler(req -> {
+      Buffer received = Buffer.buffer();
+      req.pause();
+      req.handler(received::appendBuffer);
+      req.endHandler(v -> result.tryComplete(received));
+      req.connection().closeHandler(v -> {
+        // The connection is closed while a part of the body has not been delivered to the request yet
+        req.resume();
+        vertx.setTimer(2000, id -> {
+          result.tryFail("Request ended prematurely: received " + received.length() + " of " + length + " bytes");
+        });
+      });
+    });
+    startServer(testAddress);
+    NetClient netClient = vertx.createNetClient();
+    try {
+      NetSocket so = netClient.connect(testAddress).await();
+      // Send the complete request and then close the connection
+      so.write("" +
+        "PUT / HTTP/1.1\r\n" +
+        "Host: localhost\r\n" +
+        "Content-Length: " + length + "\r\n" +
+        "\r\n");
+      so.write(expected);
+      so.close();
+      Buffer body = result.future().await(20, TimeUnit.SECONDS);
+      assertEquals(expected, body);
+    } finally {
+      netClient.close().await();
+    }
+  }
+
+  @Test
   public void testClientOptions() {
     HttpClientOptions options = new HttpClientOptions();
 
