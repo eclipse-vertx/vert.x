@@ -155,6 +155,8 @@ public final class WebSocketConnectionImpl extends VertxConnection {
 
   @Override
   protected void handleClosed() {
+    // A paused WebSocket can still be read after the close: its own queue keeps the frames received, on heap
+    handlePendingMessages();
     ScheduledFuture<?> timeout = closingTimeout;
     if (timeout != null) {
       timeout.cancel(false);

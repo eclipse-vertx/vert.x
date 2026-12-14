@@ -1306,16 +1306,19 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
   }
 
   protected void handleClosed() {
-    super.handleClosed();
-    closed = true;
-    if (clientMetrics != null) {
-      clientMetrics.disconnected();
-    }
+    // Evict first: ending the last response gives the connection back to the pool
     if (!evicted) {
       evicted = true;
       if (evictionHandler != null) {
         evictionHandler.handle(null);
       }
+    }
+    // A paused response can still be read after the close: its stream queue keeps what was received, on heap
+    handlePendingMessages();
+    super.handleClosed();
+    closed = true;
+    if (clientMetrics != null) {
+      clientMetrics.disconnected();
     }
     Deque<Stream> pending;
     Deque<Stream> inflight;

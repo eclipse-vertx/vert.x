@@ -368,6 +368,22 @@ public class VertxConnection extends ConnectionBase {
     }
   }
 
+  /**
+   * Handle the messages that were received before the connection closed, whether the connection is paused or not.
+   */
+  protected final void handlePendingMessages() {
+    assert chctx.executor().inEventLoop();
+    Object msg;
+    reentrant = true;
+    try {
+      while (pending != null && (msg = pending.poll()) != null) {
+        handleMessage(msg);
+      }
+    } finally {
+      reentrant = false;
+    }
+  }
+
   public final void doPause() {
     assert chctx.executor().inEventLoop();
     paused = true;

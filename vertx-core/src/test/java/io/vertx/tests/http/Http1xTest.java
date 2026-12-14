@@ -5886,4 +5886,73 @@ public class Http1xTest extends HttpTest {
     tracking.future().await();
     return request;
   }
+
+  @Test
+  public void testClientPausedResponseServerCloseContentLength() throws Exception {
+    testClientPausedResponseServerClose("Content-Length: 147456\r\n", "", "", true);
+  }
+
+  @Test
+  public void testClientPausedResponseServerCloseChunked() throws Exception {
+    testClientPausedResponseServerClose("Transfer-Encoding: chunked\r\n", "24000\r\n", "\r\n0\r\n\r\n", true);
+  }
+
+  @Test
+  public void testClientPausedResponseServerCloseUnframed() throws Exception {
+    testClientPausedResponseServerClose("Connection: close\r\n", "", "", true);
+  }
+
+  @Test
+  public void testClientPausedResponseServerCloseTruncated() throws Exception {
+    testClientPausedResponseServerClose("Content-Length: 147457\r\n", "", "", false);
+  }
+
+  /**
+   * The body received before the server closes the connection must reach a client that reads it after the close.
+   */
+  private void testClientPausedResponseServerClose(String header, String bodyPrefix, String bodySuffix, boolean complete) throws Exception {
+    Buffer body = TestUtils.randomBuffer(147456);
+    NetServer server = vertx.createNetServer();
+    server.connectHandler(so -> so.handler(request -> so.end(Buffer.buffer("HTTP/1.1 200 OK\r\n" + header + "\r\n" + bodyPrefix)
+      .appendBuffer(body).appendString(bodySuffix))));
+    server.listen(testAddress).await();
+    try {
+      for (int i = 0; i < 10; i++) {
+        Buffer received = Buffer.buffer();
+        Promise<Void> closed = Promise.promise();
+        Promise<Void> ended = Promise.promise();
+        AtomicInteger failures = new AtomicInteger();
+        vertx.runOnContext(v -> client.request(requestOptions).onComplete(onSuccess(req -> {
+          req.connection().closeHandler(v2 -> closed.tryComplete());
+          req.send().onComplete(onSuccess(resp -> {
+            resp.pause();
+            resp.handler(received::appendBuffer);
+            resp.exceptionHandler(err -> failures.incrementAndGet());
+            resp.endHandler(v2 -> ended.tryComplete());
+            // Read slowly until the connection is closed, then read the remaining content
+            vertx.setPeriodic(1, id -> {
+              if (closed.future().isComplete()) {
+                vertx.cancelTimer(id);
+                resp.resume();
+              } else {
+                resp.fetch(1);
+              }
+            });
+          }));
+        })));
+        closed.future().await(20, TimeUnit.SECONDS);
+        assertWaitUntil(() -> received.length() == body.length(), 5000, "attempt " + i + " received " + received.length());
+        assertEquals(body, received);
+        if (complete) {
+          ended.future().await(5, TimeUnit.SECONDS);
+          assertEquals(0, failures.get());
+        } else {
+          assertFalse(ended.future().isComplete());
+          assertEquals(1, failures.get());
+        }
+      }
+    } finally {
+      server.close().await();
+    }
+  }
 }

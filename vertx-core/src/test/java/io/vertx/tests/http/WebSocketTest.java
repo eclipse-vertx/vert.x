@@ -4495,4 +4495,57 @@ public class WebSocketTest extends VertxTestBase2 {
     client = vertx.createWebSocketClient(clientOptions);
     client.connect(DEFAULT_HTTP_PORT, HttpTestBase.DEFAULT_HTTP_HOST, "/").onComplete(TestUtils.onSuccess(ws -> (clientLimit ? receiver : sender).handle(ws)));
   }
+
+  @Test
+  public void testPausedClientWebSocketServerClose() throws Exception {
+    for (int frames = 20; frames < 40; frames++) {
+      testPausedWebSocketPeerClose(false, frames);
+    }
+  }
+
+  @Test
+  public void testPausedServerWebSocketClientClose() throws Exception {
+    for (int frames = 20; frames < 40; frames++) {
+      testPausedWebSocketPeerClose(true, frames);
+    }
+  }
+
+  /**
+   * The frames received before the peer closes the connection must reach a WebSocket that reads them after the close.
+   */
+  private void testPausedWebSocketPeerClose(boolean serverReads, int frames) throws Exception {
+    Promise<Void> closed = Promise.promise();
+    AtomicInteger received = new AtomicInteger();
+    Handler<WebSocketBase> reader = ws -> {
+      ws.pause();
+      ws.binaryMessageHandler(msg -> received.incrementAndGet());
+      ws.closeHandler(v -> closed.complete());
+      // Read slowly until the connection is closed, then read the remaining frames
+      vertx.setPeriodic(1, id -> {
+        if (closed.future().isComplete()) {
+          vertx.cancelTimer(id);
+          ws.resume();
+        } else {
+          ws.fetch(1);
+        }
+      });
+    };
+    Handler<WebSocketBase> writer = ws -> {
+      for (int i = 0; i < frames; i++) {
+        ws.writeBinaryMessage(TestUtils.randomBuffer(60000));
+      }
+      ws.close();
+    };
+    // No closing timeout: the writer closes the connection right after its close frame
+    server = vertx.createHttpServer(new HttpServerOptions().setWebSocketClosingTimeout(0))
+      .webSocketHandler(ws -> (serverReads ? reader : writer).handle(ws));
+    server.listen(DEFAULT_HTTP_PORT, DEFAULT_HTTP_HOST).await();
+    client = vertx.createWebSocketClient(new WebSocketClientOptions().setClosingTimeout(0));
+    vertx.runOnContext(v -> client.connect(DEFAULT_HTTP_PORT, DEFAULT_HTTP_HOST, "/")
+      .onSuccess(ws -> (serverReads ? writer : reader).handle(ws)));
+    closed.future().await(20, TimeUnit.SECONDS);
+    assertWaitUntil(() -> received.get() == frames, 5000);
+    client.close().await();
+    server.close().await();
+  }
 }
