@@ -49,6 +49,9 @@ import io.vertx.test.http.HttpConfigurator;
 import io.vertx.test.tls.Cert;
 import org.junit.*;
 
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
@@ -5358,6 +5361,32 @@ public class Http1xTest extends HttpTest {
   @Test
   public void testServerResponseChunkedSend() throws Exception {
     testServerResponseSend(true);
+  }
+
+  @Test
+  public void testClientCloseAfterResetWithPendingWrites() throws Exception {
+    try (ServerSocket listener = new ServerSocket()) {
+      listener.setReceiveBufferSize(64 * 1024);
+      listener.bind(new InetSocketAddress("127.0.0.1", 0));
+      listener.setSoTimeout(5000);
+      client = vertx.createHttpClient(new HttpClientOptions().setSendBufferSize(64 * 1024));
+      HttpClientRequest request = client.request(PUT, listener.getLocalPort(), "127.0.0.1", "/").await();
+      try (Socket peer = listener.accept()) {
+        assertEquals(HttpVersion.HTTP_1_1, request.version());
+        Promise<Throwable> failure = Promise.promise();
+        request.exceptionHandler(failure::complete);
+        Promise<Void> closed = Promise.promise();
+        request.connection().closeHandler(closed::complete);
+        // Keep the peer open without reading so the final flush cannot drain after reset.
+        request.setChunked(true);
+        Future<Void> write = request.write(Buffer.buffer(new byte[1024 * 1024]));
+        assertFalse(write.isComplete());
+        request.reset().await();
+        assertTrue(failure.future().await(5, TimeUnit.SECONDS) instanceof StreamResetException);
+        client.close().await(5, TimeUnit.SECONDS);
+        closed.future().await(5, TimeUnit.SECONDS);
+      }
+    }
   }
 
   @Test
