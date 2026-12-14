@@ -810,14 +810,6 @@ public class VertxConnectionTest extends VertxTestBase {
         h.handle(null);
       }
     }
-
-    public void pause() {
-      doPause();
-    }
-
-    public void resume() {
-      chctx.executor().execute(this::doResume);
-    }
   }
 
   static class Message {
@@ -842,15 +834,34 @@ public class VertxConnectionTest extends VertxTestBase {
   }
 
   @Test
-  public void testDisableAutoReadWhenPaused() {
+  public void testDoPauseDoResumeToggleAutoRead() {
+    EmbeddedChannel ch = new EmbeddedChannel();
+    ChannelPipeline pipeline = ch.pipeline();
+    pipeline.addLast(VertxHandler.create(chctx -> new TestConnection(chctx)));
+    TestConnection connection = (TestConnection) pipeline.get(VertxHandler.class).getConnection();
+    assertTrue(ch.config().isAutoRead());
+    connection.doPause();
+    assertFalse(ch.config().isAutoRead());
+    connection.doResume();
+    assertTrue(ch.config().isAutoRead());
+  }
+
+  @Test
+  public void testDeliverMessagesWhenPaused() {
     List<Object> receivedMessages = new ArrayList<>();
+    AtomicInteger readComplete = new AtomicInteger();
     MessageFactory factory = new MessageFactory();
     EmbeddedChannel ch = new EmbeddedChannel();
     ChannelPipeline pipeline = ch.pipeline();
     pipeline.addLast(VertxHandler.create(chctx -> new TestConnection(chctx)));
     TestConnection connection = (TestConnection) pipeline.get(VertxHandler.class).getConnection();
     connection.handler = receivedMessages::add;
-    connection.pause();
+    connection.readCompleteHandler = v -> readComplete.incrementAndGet();
+    connection.doPause();
+    Message[] messages = factory.next(8);
+    ch.writeInbound((Object[]) messages);
+    assertEquals(Arrays.asList(messages), receivedMessages);
+    assertEquals(1, readComplete.get());
     assertFalse(ch.config().isAutoRead());
   }
 
