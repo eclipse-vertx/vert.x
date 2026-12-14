@@ -6402,4 +6402,23 @@ public class Http1xTest extends HttpTest {
         : Future.failedFuture(new AssertionError("The acquisition failed before the default timeout")))
       .await();
   }
+
+  @Test
+  public void testRejectedH2CUpgradeClosesConnection(Checkpoint checkpoint) throws Exception {
+    server.requestHandler(req -> req.response().end());
+    startServer(testAddress);
+    Buffer response = Buffer.buffer();
+    NetClient netClient = vertx.createNetClient();
+    netClient
+      .connect(testAddress)
+      .compose(so -> {
+        so.handler(response::appendBuffer);
+        so.closeHandler(v -> checkpoint.succeed());
+        return so.write("GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: h2c\r\nConnection: Upgrade\r\n\r\n");
+      })
+      .await();
+    checkpoint.awaitSuccess();
+    assertTrue("Expected a 400 response, got: " + response, response.toString().startsWith("HTTP/1.1 400"));
+    netClient.close();
+  }
 }
