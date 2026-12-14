@@ -380,6 +380,55 @@ public class OutboundMessageQueueTest extends VertxTestBase {
   }
 
   @Test
+  public void testOffLoopAddRacingCloseSettlesMessage() throws Exception {
+    // An off-loop add() that passes the eventuallyClosed check just before
+    // close() runs must not strand its message: it is either consumed or
+    // released, never neither.
+    for (int i = 0; i < 10000; i++) {
+      AtomicInteger settled = new AtomicInteger();
+      OutboundMessageQueue<Integer> q = new OutboundMessageQueue<>(eventLoop) {
+        @Override
+        public boolean test(Integer msg) {
+          settled.incrementAndGet();
+          return true;
+        }
+        @Override
+        protected void handleRelease(Integer elt) {
+          settled.incrementAndGet();
+        }
+      };
+      CountDownLatch start = new CountDownLatch(1);
+      Thread producer = new Thread(() -> {
+        try {
+          start.await();
+        } catch (InterruptedException e) {
+          throw new RuntimeException(e);
+        }
+        q.add(1);
+      });
+      producer.start();
+      CountDownLatch closed = new CountDownLatch(1);
+      eventLoop.execute(() -> {
+        try {
+          start.await();
+        } catch (InterruptedException e) {
+          throw new RuntimeException(e);
+        }
+        q.close();
+        closed.countDown();
+      });
+      start.countDown();
+      producer.join();
+      awaitLatch(closed);
+      // A drain scheduled by the producer was queued before this marker
+      CountDownLatch marker = new CountDownLatch(1);
+      eventLoop.execute(marker::countDown);
+      awaitLatch(marker);
+      assertEquals("iteration " + i, 1, settled.get());
+    }
+  }
+
+  @Test
   public void testLostUnwritableSignalOnRefusedOwnershipAdd() {
     queue = new OutboundMessageQueue<>(eventLoop, 1, 1) {
       @Override

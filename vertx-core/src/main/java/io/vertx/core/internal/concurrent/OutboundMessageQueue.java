@@ -128,6 +128,10 @@ public class OutboundMessageQueue<M> implements Predicate<M>, MessagePassingQueu
 
   private void drain() {
     if (closed) {
+      // An off-loop add() may have passed the eventuallyClosed check before
+      // close() ran and only queued its message afterwards: release such
+      // messages instead of stranding them in the queue.
+      releaseMessages();
       return;
     }
     assert(draining == 0);
