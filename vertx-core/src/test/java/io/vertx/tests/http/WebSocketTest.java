@@ -3630,6 +3630,45 @@ public class WebSocketTest extends VertxTestBase2 {
   }
 
   @Test
+  public void testPausedFramesAreDeliveredAfterClose() throws Exception {
+    int num = 20;
+    List<Buffer> expected = new ArrayList<>();
+    for (int i = 0; i < num; i++) {
+      expected.add(TestUtils.randomBuffer(128));
+    }
+    Promise<List<Buffer>> result = Promise.promise();
+    server = vertx.createHttpServer(new HttpServerOptions().setPort(DEFAULT_HTTP_PORT))
+      .webSocketHandler(ws -> {
+        List<Buffer> received = new ArrayList<>();
+        ws.pause();
+        ws.handler(received::add);
+        ws.endHandler(v -> {
+          if (Short.valueOf((short) 1000).equals(ws.closeStatusCode())) {
+            result.tryComplete(received);
+          } else {
+            result.tryFail("Unexpected close status code: " + ws.closeStatusCode());
+          }
+        });
+        ws.shutdownHandler(v -> result.tryFail("Unexpected shutdown"));
+        ws.closeHandler(v1 -> {
+          ws.resume();
+          vertx.setTimer(2000, id -> {
+            result.tryFail("WebSocket ended prematurely: received " + received.size() + " of " + num + " frames");
+          });
+        });
+      });
+    server.listen().await();
+    client = vertx.createWebSocketClient(new WebSocketClientOptions().setClosingTimeout(0));
+    WebSocket ws = client.connect(DEFAULT_HTTP_PORT, DEFAULT_HTTP_HOST, "/someuri").await();
+    for (Buffer frame : expected) {
+      ws.writeBinaryMessage(frame);
+    }
+    ws.close();
+    List<Buffer> frames = result.future().await(20, TimeUnit.SECONDS);
+    assertEquals(expected, frames);
+  }
+
+  @Test
   public void testContext(Checkpoint checkpoint) throws Exception {
     int num = 10;
     CountDownLatch latch = checkpoint.asLatch(num);
