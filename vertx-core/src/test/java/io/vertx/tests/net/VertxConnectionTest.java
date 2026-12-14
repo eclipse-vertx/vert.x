@@ -688,6 +688,49 @@ public class VertxConnectionTest extends VertxTestBase {
   }
 
   @Test
+  public void testGroupCloseDuringPendingFlush() {
+    testGroupShutdownDuringPendingFlush(Duration.ZERO);
+  }
+
+  @Test
+  public void testGroupShutdownDuringPendingFlush() {
+    testGroupShutdownDuringPendingFlush(Duration.ofSeconds(1));
+  }
+
+  private void testGroupShutdownDuringPendingFlush(Duration timeout) {
+    EmbeddedChannel channel = channel(VertxConnection::new);
+    ConnectionGroup group = new ConnectionGroup(channel.eventLoop());
+    group.add(channel);
+    AtomicInteger closes = new AtomicInteger();
+    channel.pipeline().addFirst(new ChannelOutboundHandlerAdapter() {
+      @Override
+      public void flush(ChannelHandlerContext ctx) {
+        // Keep the close write pending as if the peer had stopped reading.
+      }
+      @Override
+      public void close(ChannelHandlerContext ctx, ChannelPromise promise) {
+        closes.incrementAndGet();
+        ctx.close(promise);
+      }
+    });
+    VertxConnection connection = channel.pipeline().get(VertxHandler.class).getConnection();
+    Future<Void> close = connection.close();
+    assertFalse(close.isComplete());
+    Future<Void> shutdown = group.shutdown(timeout);
+    if (!timeout.isZero()) {
+      assertTrue(channel.isActive());
+      assertFalse(shutdown.isComplete());
+      channel.advanceTimeBy(timeout.toMillis(), TimeUnit.MILLISECONDS);
+      channel.runScheduledPendingTasks();
+    }
+    channel.runPendingTasks();
+    assertFalse(channel.isActive());
+    assertEquals(1, closes.get());
+    assertTrue(close.succeeded());
+    assertTrue(shutdown.succeeded());
+  }
+
+  @Test
   public void testCloseForciblyWhenNotWritable() {
     AtomicBoolean channelClosed = new AtomicBoolean();
     AtomicBoolean written = new AtomicBoolean();

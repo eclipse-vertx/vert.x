@@ -75,6 +75,7 @@ public class VertxConnection extends ConnectionBase {
   private ScheduledFuture<?> shutdownTimeout;
   private ChannelPromise shutdown;
   private boolean closeForcibly;
+  private boolean waitingForFlush;
   private ChannelPromise closeSent;
 
   public VertxConnection(ContextInternal context, ChannelHandlerContext chctx) {
@@ -107,13 +108,11 @@ public class VertxConnection extends ConnectionBase {
   protected void handleEvent(Object event) {
     if (event instanceof ShutdownEvent) {
       ShutdownEvent shutdownEvent = (ShutdownEvent)event;
+      closeForcibly = true;
       if (shutdown == null) {
         ChannelPromise promise = chctx.newPromise();
         shutdown = promise;
-        closeForcibly = true;
         handleShutdown(shutdownEvent.timeout(), promise);
-      } else {
-        log.debug("Client shutdown after connection shutdown, ignoring ShutdownEvent");
       }
     } else {
       // Will release the event if needed
@@ -236,6 +235,10 @@ public class VertxConnection extends ConnectionBase {
       }
     } else {
       completeWhenChannelIsClosed(promise);
+      if (closeForcibly) {
+        // The group closes its channels at the end of the grace period, even if a previous flush is stuck.
+        finishPendingClose();
+      }
     }
   }
 
@@ -259,7 +262,15 @@ public class VertxConnection extends ConnectionBase {
     if (channelPromise.isDone() || closeForcibly) {
       chctx.close(promise);
     } else {
-      channelPromise.addListener((ChannelFutureListener) f -> chctx.close(promise));
+      waitingForFlush = true;
+      channelPromise.addListener((ChannelFutureListener) f -> finishPendingClose());
+    }
+  }
+
+  private void finishPendingClose() {
+    if (waitingForFlush) {
+      waitingForFlush = false;
+      chctx.close(closeSent);
     }
   }
 
