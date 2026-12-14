@@ -3045,6 +3045,7 @@ public class Http2ServerTest extends Http2TestBase {
   }
 
   private void testUpgradeFailure(Context context, BiConsumer<HttpClient, Handler<AsyncResult<HttpClientResponse>>> doRequest) throws Exception {
+    waitFor(2);
     server.close();
     server = vertx.createHttpServer(new HttpServerOptions(serverOptions).setHost(DEFAULT_HTTP_HOST).setPort(DEFAULT_HTTP_PORT).setUseAlpn(false).setSsl(false));
     server.requestHandler(req -> {
@@ -3057,9 +3058,10 @@ public class Http2ServerTest extends Http2TestBase {
     doRequest.accept(client, TestUtils.onSuccess(resp -> {
       Assert.assertEquals(400, resp.statusCode());
       Assert.assertEquals(HttpVersion.HTTP_1_1, resp.version());
-      testComplete();
+      resp.request().connection().closeHandler(v -> complete());
+      complete();
     }));
-    await();
+    await(5, TimeUnit.SECONDS);
   }
 
   @Test

@@ -13,6 +13,7 @@ package io.vertx.core.http.impl.http2.codec;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
@@ -120,7 +121,7 @@ public class Http1xUpgradeToH2CHandler extends ChannelInboundHandlerAdapter {
         if (handler == null) {
           DefaultFullHttpResponse res = new DefaultFullHttpResponse(HTTP_1_1, BAD_REQUEST, Unpooled.EMPTY_BUFFER, false);
           res.headers().set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE);
-          ctx.writeAndFlush(res);
+          ctx.writeAndFlush(res).addListener(ChannelFutureListener.CLOSE);
         }
       } else {
         initializer.configureHttp1Handler(ctx.pipeline(), sslContextManager);
