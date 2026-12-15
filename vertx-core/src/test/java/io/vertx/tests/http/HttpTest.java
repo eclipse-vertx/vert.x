@@ -2433,6 +2433,32 @@ public abstract class HttpTest extends SimpleHttpTest2 {
   }
 
   @Test
+  public void testInterimResponseEndingStream() throws Exception {
+    testInformationalResponseEndingStream(103);
+  }
+
+  @Test
+  public void testSwitchingProtocolsResponseEndingStream() throws Exception {
+    testInformationalResponseEndingStream(101);
+  }
+
+  private void testInformationalResponseEndingStream(int statusCode) throws Exception {
+    assumeTrue("HTTP/1.x has no end of stream", config.version() != HttpVersion.HTTP_1_1);
+    server.requestHandler(req -> req.response().setStatusCode(statusCode).end());
+    startServer(testAddress);
+    Future<HttpClientResponse> response = client
+      .request(requestOptions)
+      .compose(HttpClientRequest::send);
+    try {
+      response.await(20, TimeUnit.SECONDS);
+    } catch (TimeoutException e) {
+      throw new AssertionError("The request should fail when the stream ends without a response", e);
+    } catch (Exception expected) {
+    }
+    assertTrue(response.failed());
+  }
+
+  @Test
   public void testWriteInterimResponseInvalidStatusCode() throws Exception {
     server.requestHandler(req -> {
       HttpServerResponse resp = req.response();

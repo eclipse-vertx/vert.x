@@ -133,7 +133,7 @@ public class Http2MultiplexClientConnection extends Http2MultiplexConnection<Htt
     Http2ClientStream stream = stream(streamId);
     HttpResponseHeaders headersMap = new HttpResponseHeaders(headers);
     if (!stream.isHeadersReceived()) {
-      if (!headersMap.validate()) {
+      if (!headersMap.validate() || (ended && headersMap.status() >= 100 && headersMap.status() < 200)) {
         chctx.writeAndFlush(new DefaultHttp2ResetFrame(Http2Error.PROTOCOL_ERROR.code()));
       } else {
         headersMap.sanitize();

@@ -226,7 +226,7 @@ public class Http2ClientConnectionImpl extends Http2ConnectionImpl implements Ht
     Http2Stream s = handler.connection().stream(streamId);
     HttpResponseHeaders headersMap = new HttpResponseHeaders(headers);
     if (!s.isTrailersReceived()) {
-      if (!headersMap.validate()) {
+      if (!headersMap.validate() || (endOfStream && headersMap.status() >= 100 && headersMap.status() < 200)) {
         handler.writeReset(streamId, Http2Error.PROTOCOL_ERROR.code(), null);
       } else {
         headersMap.sanitize();
