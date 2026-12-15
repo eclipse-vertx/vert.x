@@ -201,6 +201,11 @@ class HttpClientRequestPushPromise extends HttpClientRequestBase {
   }
 
   @Override
+  public HttpClientRequest interimResponseHandler(@Nullable Handler<io.vertx.core.http.HttpResponseHead> handler) {
+    throw new IllegalStateException();
+  }
+
+  @Override
   public HttpClientRequest continueHandler(@Nullable Handler<Void> handler) {
     throw new IllegalStateException();
   }

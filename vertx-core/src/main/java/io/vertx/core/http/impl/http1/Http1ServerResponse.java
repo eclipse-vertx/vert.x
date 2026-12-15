@@ -303,14 +303,12 @@ public class Http1ServerResponse implements HttpServerResponseInternal, ContentE
   }
 
   @Override
-  public Future<Void> writeContinue() {
-    return writeInterimResponse(HttpResponseStatus.CONTINUE, Http1xHeaders.httpHeaders());
-  }
-
-  @Override
-  public Future<Void> writeEarlyHints(MultiMap headers) {
+  public Future<Void> writeInterimResponse(int statusCode, MultiMap headers) {
+    if (statusCode != 100 && statusCode != 103) {
+      throw new IllegalArgumentException("Not a supported interim response status code: " + statusCode);
+    }
     checkHeadWritten();
-    return writeInterimResponse(HttpResponseStatus.EARLY_HINTS, headers);
+    return writeInterimResponse(HttpResponseStatus.valueOf(statusCode), headers);
   }
 
   WriteResult writeInterimResponse(HttpResponseStatus status, MultiMap headers) {
