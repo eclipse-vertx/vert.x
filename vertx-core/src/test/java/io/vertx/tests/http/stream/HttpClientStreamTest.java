@@ -19,6 +19,7 @@ import io.vertx.core.MultiMap;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpServerRequest;
+import io.vertx.core.http.HttpServerResponse;
 import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.RequestOptions;
 import io.vertx.core.http.impl.*;
@@ -95,6 +96,38 @@ public abstract class HttpClientStreamTest extends SimpleHttpTest2 {
       HostAndPort.authority("localhost", testAddress.port()),
       null);
     stream.head(head).end().await();
+  }
+
+  @Test
+  public void testInterimResponses() throws Exception {
+    handler = request -> {
+      HttpServerResponse response = request.response();
+      response.writeContinue();
+      response.writeEarlyHints(HttpHeaders.headers().set("wibble", "wibble-103-value-1"));
+      response.writeEarlyHints(HttpHeaders.headers().set("wibble", "wibble-103-value-2"));
+      response.putHeader("wibble", "wibble-200-value").end("Hello World");
+    };
+    startServer(testAddress);
+    HttpClientStream stream = client.openStream(requestOptions).await();
+    List<String> events = Collections.synchronizedList(new ArrayList<>());
+    Promise<Void> ended = Promise.promise();
+    stream.headHandler(head -> events.add(head.statusCode + ":" + head.isInterim() + ":" + head.headers.get("wibble")));
+    stream.trailersHandler(trailers -> ended.complete());
+    HttpClientConnection connection = stream.connection();
+    HttpRequestHead head = new HttpRequestHead(
+      "https",
+      HttpMethod.GET,
+      "/",
+      connection.newHttpRequestHeaders(),
+      HostAndPort.authority("localhost", testAddress.port()),
+      null);
+    stream.head(head).end();
+    ended.future().await();
+    assertEquals(List.of(
+      "100:true:null",
+      "103:true:wibble-103-value-1",
+      "103:true:wibble-103-value-2",
+      "200:false:wibble-200-value"), events);
   }
 
   @Test

@@ -81,8 +81,6 @@ public class HttpClientRequestImpl extends HttpClientRequestBase implements Http
     this.headers = stream.connection().newHttpRequestHeaders();
 
     //
-    stream.continueHandler(this::handleContinue);
-    stream.earlyHintsHandler(this::handleEarlyHints);
     stream.drainHandler(this::handleDrained);
     stream.exceptionHandler(this::handleException);
     stream.resetHandler(this::handleReset);
@@ -484,7 +482,19 @@ public class HttpClientRequestImpl extends HttpClientRequestBase implements Http
     });
   }
 
-  private void handleContinue(Void v) {
+  @Override
+  void handleInterimResponse(HttpResponseHead interim) {
+    switch (interim.statusCode) {
+      case 100:
+        handleContinue();
+        break;
+      case 103:
+        handleEarlyHints(interim.headers);
+        break;
+    }
+  }
+
+  private void handleContinue() {
     Handler<Void> handler;
     synchronized (this) {
       handler = continueHandler;

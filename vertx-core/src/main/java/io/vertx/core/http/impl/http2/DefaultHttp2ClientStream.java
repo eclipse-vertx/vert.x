@@ -58,9 +58,7 @@ class DefaultHttp2ClientStream extends DefaultHttp2Stream<DefaultHttp2ClientStre
 
   // Handlers
   private Handler<HttpResponseHead> headersHandler;
-  private Handler<Void> continueHandler;
   private Handler<HttpClientPush> pushHandler;
-  private Handler<MultiMap> earlyHintsHandler;
 
   DefaultHttp2ClientStream(Http2ClientConnection connection, ContextInternal context, TracingPolicy tracingPolicy,
                            boolean decompressionSupported, TransportMetrics<?> transportMetrics, ClientMetrics clientMetrics) {
@@ -234,27 +232,16 @@ class DefaultHttp2ClientStream extends DefaultHttp2Stream<DefaultHttp2ClientStre
     context.execute(push, this::handlePush);
   }
 
-  void onContinue() {
-    context.execute(null, v -> handleContinue());
-  }
-
-  void onEarlyHints(MultiMap headers) {
-    context.execute(null, v -> handleEarlyHints(headers));
-  }
-
   public void onHeaders(HttpHeaders headers) {
     HttpResponseHeaders responseHeaders = (HttpResponseHeaders)headers;
     int status = responseHeaders.status();
-    if (status == 100) {
-      onContinue();
-      return;
-    } else if (status == 103) {
+    if (status == 100 || status == 103) {
       MultiMap headersMultiMap = Http1xHeaders.httpHeaders();
       headers.remove(io.vertx.core.http.HttpHeaders.PSEUDO_STATUS);
       for (Map.Entry<String, String> header : headers) {
         headersMultiMap.add(header.getKey(), header.getValue());
       }
-      onEarlyHints(headersMultiMap);
+      context.execute(new HttpResponseHead(status, HttpResponseStatus.valueOf(status).reasonPhrase(), headersMultiMap), this::handleInterimHead);
       return;
     }
     super.onHeaders(headers);
@@ -279,15 +266,10 @@ class DefaultHttp2ClientStream extends DefaultHttp2Stream<DefaultHttp2ClientStre
     }
   }
 
-  public DefaultHttp2ClientStream continueHandler(Handler<Void> handler) {
-    continueHandler = handler;
-    return this;
-  }
-
-  void handleContinue() {
-    Handler<Void> handler = continueHandler;
+  private void handleInterimHead(HttpResponseHead response) {
+    Handler<HttpResponseHead> handler = headersHandler;
     if (handler != null) {
-      context.dispatch(null, handler);
+      context.dispatch(response, handler);
     }
   }
 
@@ -300,18 +282,6 @@ class DefaultHttp2ClientStream extends DefaultHttp2Stream<DefaultHttp2ClientStre
     Handler<HttpClientPush> handler = pushHandler;
     if (handler != null) {
       context.dispatch(push, handler);
-    }
-  }
-
-  public DefaultHttp2ClientStream earlyHintsHandler(Handler<MultiMap> handler) {
-    earlyHintsHandler = handler;
-    return this;
-  }
-
-  void handleEarlyHints(MultiMap headers) {
-    Handler<MultiMap> handler = earlyHintsHandler;
-    if (handler != null) {
-      context.dispatch(headers, handler);
     }
   }
 

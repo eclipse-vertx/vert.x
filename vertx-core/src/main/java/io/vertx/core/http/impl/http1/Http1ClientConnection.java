@@ -570,16 +570,8 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
       }
     }
 
-    void onEarlyHints(MultiMap headers) {
-      context.execute(headers, this::handleEarlyHints);
-    }
-
     void onHead(io.vertx.core.http.impl.HttpResponseHead response) {
       context.emit(response, this::handleHead);
-    }
-
-    void onContinue() {
-      context.emit(null, this::handleContinue);
     }
 
     void onEnd(LastHttpContent trailer) {
@@ -595,8 +587,6 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
     abstract void handleEnd();
     abstract void handleTrailers(Void v);
     abstract void handleChunk(ByteBuf chunk);
-    abstract void handleContinue(Void v);
-    abstract void handleEarlyHints(MultiMap headers);
     abstract void handleHead(io.vertx.core.http.impl.HttpResponseHead response);
     abstract void handleWriteQueueDrained(Void v);
     abstract void handleException(Throwable cause);
@@ -627,9 +617,6 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
     private Handler<io.vertx.core.http.impl.HttpResponseHead> headHandler;
     private Handler<MultiMap> trailerHandler;
     private Handler<Void> drainHandler;
-    private Handler<Void> continueHandler;
-
-    private Handler<MultiMap> earlyHintsHandler;
     private Handler<Throwable> exceptionHandler;
     private Handler<Void> closeHandler;
     private boolean trailersDispatched;
@@ -645,18 +632,6 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
     @Override
     public <T> Future<T> contentDecoder(ContentDecoder<T> decoder) {
       return contentHandler.replace(decoder);
-    }
-
-    @Override
-    public HttpClientStream continueHandler(Handler<Void> handler) {
-      continueHandler = handler;
-      return this;
-    }
-
-    @Override
-    public HttpClientStream earlyHintsHandler(Handler<MultiMap> handler) {
-      earlyHintsHandler = handler;
-      return this;
     }
 
     @Override
@@ -884,20 +859,6 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
       contentHandler.handle(chunk);
     }
 
-    void handleContinue(Void v) {
-      Handler<Void> handler = continueHandler;
-      if (handler != null) {
-        handler.handle(null);
-      }
-    }
-
-    void handleEarlyHints(MultiMap headers) {
-      Handler<MultiMap> handler = earlyHintsHandler;
-      if (handler != null) {
-        context.emit(headers, handler);
-      }
-    }
-
     @Override
     void handleHead(io.vertx.core.http.impl.HttpResponseHead response) {
       Handler<io.vertx.core.http.impl.HttpResponseHead> handler = headHandler;
@@ -1039,10 +1000,8 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
 
   private void handleResponseBegin(Stream stream, HttpVersion version, io.vertx.core.http.impl.HttpResponseHead response) {
     // How can we handle future undefined 1xx informational response codes?
-    if (response.statusCode == HttpResponseStatus.CONTINUE.code()) {
-      stream.onContinue();
-    } else if (response.statusCode == HttpResponseStatus.EARLY_HINTS.code()) {
-      stream.onEarlyHints(response.headers);
+    if (response.statusCode == HttpResponseStatus.CONTINUE.code() || response.statusCode == HttpResponseStatus.EARLY_HINTS.code()) {
+      stream.onHead(response);
     } else {
       io.vertx.core.http.impl.HttpRequestHead request;
       synchronized (this) {

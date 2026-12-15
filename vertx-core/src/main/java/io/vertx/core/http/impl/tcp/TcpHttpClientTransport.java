@@ -411,6 +411,9 @@ public class TcpHttpClientTransport implements HttpClientTransport {
             if (ar.succeeded()) {
               HttpClientStream stream = ar.result();
               stream.headHandler(resp -> {
+                if (resp.isInterim()) {
+                  return;
+                }
                 Http2UpgradeClientConnection connection = (Http2UpgradeClientConnection) stream.connection();
                 HttpClientConnection unwrap = connection.unwrap();
                 future.tryComplete(unwrap);
