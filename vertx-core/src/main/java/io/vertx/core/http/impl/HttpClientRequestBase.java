@@ -63,7 +63,7 @@ public abstract class HttpClientRequestBase implements HttpClientRequestInternal
     //
     stream.pushHandler(this::handlePush);
     stream.headHandler(resp -> {
-      if (resp.statusCode == 100 || resp.statusCode == 103) {
+      if (resp.isInterim()) {
         handleInterimResponse(resp);
         return;
       }

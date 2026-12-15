@@ -55,32 +55,28 @@ public class Http3ClientStream extends Http3Stream<Http3ClientStream, Http3Clien
     HttpResponseHeaders responseHeaders = (HttpResponseHeaders) headers;
     responseHeaders.validate();
     int status = responseHeaders.status();
-    switch (status) {
-      case 100:
-      case 103: {
-        MultiMap interimHeaders = Http1xHeaders.httpHeaders();
-        headers.remove(io.vertx.core.http.HttpHeaders.PSEUDO_STATUS);
-        for (Map.Entry<String, String> header : headers) {
-          interimHeaders.add(header.getKey(), header.getValue());
-        }
-        Handler<HttpResponseHead> handler = headHandler;
-        if (handler != null) {
-          context.dispatch(new HttpResponseHead(status, HttpResponseStatus.valueOf(status).reasonPhrase(), interimHeaders), handler);
-        }
-        return false;
+    if (HttpResponseHead.isInterim(status)) {
+      MultiMap interimHeaders = Http1xHeaders.httpHeaders();
+      headers.remove(io.vertx.core.http.HttpHeaders.PSEUDO_STATUS);
+      for (Map.Entry<String, String> header : headers) {
+        interimHeaders.add(header.getKey(), header.getValue());
       }
-      default: {
-        HttpResponseHead head = new HttpResponseHead(
-          status,
-          HttpResponseStatus.valueOf(status).reasonPhrase(),
-          responseHeaders);
-        boolean valid = super.handleHead(responseHeaders);
-        Handler<HttpResponseHead> handler = headHandler;
-        if (handler != null) {
-          context.dispatch(head, handler);
-        }
-        return valid;
+      Handler<HttpResponseHead> handler = headHandler;
+      if (handler != null) {
+        context.dispatch(new HttpResponseHead(status, HttpResponseStatus.valueOf(status).reasonPhrase(), interimHeaders), handler);
       }
+      return false;
+    } else {
+      HttpResponseHead head = new HttpResponseHead(
+        status,
+        HttpResponseStatus.valueOf(status).reasonPhrase(),
+        responseHeaders);
+      boolean valid = super.handleHead(responseHeaders);
+      Handler<HttpResponseHead> handler = headHandler;
+      if (handler != null) {
+        context.dispatch(head, handler);
+      }
+      return valid;
     }
   }
 

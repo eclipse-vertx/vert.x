@@ -329,14 +329,13 @@ public interface HttpClientRequest extends WriteStream<Buffer> {
   Future<Void> write(String chunk, String enc);
 
   /**
-   * Set a handler called with each interim response the server sends before the response.
-   * <p>
-   * The supported interim responses are {@code 100} (Continue) and {@code 103} (Early Hints).
+   * Set a handler called with each interim response the server sends before the response, that is each response
+   * with a {@code 1xx} status code other than {@code 101}.
    * <p>
    * By default, that is when no handler is set or when the handler is set to {@code null}, an interim response is
    * handled according to its status code: the {@link #continueHandler(Handler) continue handler} is called for a
-   * {@code 100} interim response and the {@link #earlyHintsHandler(Handler) early hints handler} is called for a
-   * {@code 103} interim response.
+   * {@code 100} interim response, the {@link #earlyHintsHandler(Handler) early hints handler} is called for a
+   * {@code 103} interim response and any other interim response is ignored.
    * <p>
    * Setting a handler replaces this default: the handler handles every interim response, the continue handler and the
    * early hints handler are not called anymore.

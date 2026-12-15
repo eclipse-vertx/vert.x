@@ -32,6 +32,13 @@ public class HttpResponseHead {
    *         carries no content and is followed by another head, eventually the head of the final response
    */
   public boolean isInterim() {
+    return isInterim(statusCode);
+  }
+
+  /**
+   * @return whether {@code statusCode} is the status code of an interim response
+   */
+  public static boolean isInterim(int statusCode) {
     return statusCode >= 100 && statusCode < 200 && statusCode != 101;
   }
 

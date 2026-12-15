@@ -28,6 +28,7 @@ import org.junit.Test;
 
 import java.io.File;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import static io.vertx.core.http.HttpMethod.HEAD;
@@ -35,6 +36,7 @@ import static io.vertx.test.core.FutureAssert.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.fail;
 
@@ -151,18 +153,41 @@ public abstract class HttpSemanticsTest extends SimpleHttpTest2 {
 
   // https://www.rfc-editor.org/rfc/rfc9110#section-8.6
   @Test
-  public void test1xxRemovesContentLengthHeader() throws Exception {
-    MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.GET, 102, HttpHeaders.set("content-length", "34"));
-    assertNull(respHeaders.get("content-length"));
-    assertNull(respHeaders.get("transfer-encoding"));
+  public void testInterimResponseRemovesContentLengthHeader() throws Exception {
+    MultiMap interimHeaders = checkInterimResponse(102, HttpHeaders.set("content-length", "34"));
+    assertNull(interimHeaders.get("content-length"));
+    assertNull(interimHeaders.get("transfer-encoding"));
   }
 
   // https://www.rfc-editor.org/rfc/rfc9112#section-6.1
   @Test
-  public void test1xxRemovesTransferEncodingHeader() throws Exception {
-    MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.GET, 102, HttpHeaders.set("transfer-encoding", "chunked"));
-    assertNull(respHeaders.get("content-length"));
-    assertNull(respHeaders.get("transfer-encoding"));
+  public void testInterimResponseRemovesTransferEncodingHeader() throws Exception {
+    MultiMap interimHeaders = checkInterimResponse(102, HttpHeaders.set("transfer-encoding", "chunked"));
+    assertNull(interimHeaders.get("content-length"));
+    assertNull(interimHeaders.get("transfer-encoding"));
+  }
+
+  private MultiMap checkInterimResponse(int sc, MultiMap headers) throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp.writeInterimResponse(sc, headers);
+      resp.end();
+    });
+    startServer(testAddress);
+    AtomicReference<MultiMap> interimHeaders = new AtomicReference<>();
+    client
+      .request(requestOptions)
+      .compose(req -> req
+        .interimResponseHandler(interim -> {
+          assertEquals(sc, interim.statusCode());
+          interimHeaders.set(interim.headers());
+        })
+        .send()
+        .expecting(HttpResponseExpectation.SC_OK)
+        .compose(HttpClientResponse::end))
+      .await(20, TimeUnit.SECONDS);
+    assertNotNull(interimHeaders.get());
+    return interimHeaders.get();
   }
 
   protected MultiMap checkEmptyHttpResponse(HttpMethod method, int sc, MultiMap reqHeaders) throws Exception {
