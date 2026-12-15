@@ -76,6 +76,7 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
   private final int defaultPort;
   private final int maxRedirects;
   private final int maxRedirectBufferedSize;
+  private final boolean preserveRedirectBody;
   private final List<HttpVersion> versions;
   private final Handler<HttpConnection> connectHandler;
   private volatile Handler<Throwable> exceptionHandler;
@@ -99,6 +100,7 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
                  int defaultPort,
                  int maxRedirects,
                  int maxRedirectBufferedSize,
+                 boolean preserveRedirectBody,
                  List<HttpVersion> versions,
                  ClientSSLOptions sslOptions,
                  Handler<HttpConnection> connectHandler,
@@ -140,6 +142,7 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
     this.defaultPort = defaultPort;
     this.maxRedirects = maxRedirects;
     this.maxRedirectBufferedSize = maxRedirectBufferedSize;
+    this.preserveRedirectBody = preserveRedirectBody;
     this.versions = versions;
     this.sslOptions = sslOptions;
     this.connectHandler = connectHandler;
@@ -778,6 +781,7 @@ public class HttpClientImpl extends HttpClientBase implements HttpClientInternal
       request = new HttpClientRequestImpl(res.authority, stream.connection(), stream, validateUri);
       request.init(options);
       request.maxRedirectBufferSize(maxRedirectBufferedSize);
+      request.preserveRedirectBody = preserveRedirectBody;
       Function<HttpClientResponse, Future<RequestOptions>> rHandler = redirectHandler;
       if (rHandler != null) {
         request.setMaxRedirects(maxRedirects);

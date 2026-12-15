@@ -27,6 +27,7 @@ public interface HttpClientConfigurator {
   HttpClientConfigurator setMetricsName(String name);
   HttpClientConfigurator configureSsl(Consumer<ClientSSLOptions> configurator);
   HttpClientConfigurator setMaxRedirectBufferSize(int maxRedirectBufferSize);
+  HttpClientConfigurator setPreserveRedirectBody(boolean preserveRedirectBody);
   HttpClientConfigurator setSameOriginRedirectBlockedHeaders(Set<String> headers);
   HttpClientConfigurator setCrossOriginRedirectBlockedHeaders(Set<String> headers);
   default HttpClientAgent create(Vertx vertx, PoolOptions poolOptions) {

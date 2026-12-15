@@ -29,6 +29,7 @@ public class ClientRedirectConfig {
 
   private int maxRedirects;
   private int maxBufferedSize;
+  private boolean preserveBody;
   private Set<String> sameOriginBlockedHeaders;
   private Set<String> crossOriginBlockedHeaders;
 
@@ -42,6 +43,7 @@ public class ClientRedirectConfig {
   public ClientRedirectConfig(ClientRedirectConfig other) {
     this.maxRedirects = other.maxRedirects;
     this.maxBufferedSize = other.maxBufferedSize;
+    this.preserveBody = other.preserveBody;
     this.sameOriginBlockedHeaders = new HashSet<>(other.sameOriginBlockedHeaders);
     this.crossOriginBlockedHeaders = new HashSet<>(other.crossOriginBlockedHeaders);
   }
@@ -65,14 +67,14 @@ public class ClientRedirectConfig {
   }
 
   /**
-   * @return the maximum size in bytes of the redirect buffer when redirecting QUERY requests
+   * @return the maximum size in bytes of the redirect buffer when redirecting a request with its body
    */
   public int getMaxBufferedSize() {
     return maxBufferedSize;
   }
 
   /**
-   * Set the maximum size of the redirect buffer in bytes when redirecting QUERY requests.
+   * Set the maximum size of the redirect buffer in bytes when redirecting a request with its body.
    *
    * @param maxBufferedSize the maximum buffer size
    * @return a reference to this, so the API can be used fluently
@@ -80,6 +82,29 @@ public class ClientRedirectConfig {
   public ClientRedirectConfig setMaxBufferedSize(int maxBufferedSize) {
     Arguments.require(maxBufferedSize >= 0, "Max redirect buffer size must be >= 0");
     this.maxBufferedSize = maxBufferedSize;
+    return this;
+  }
+
+  /**
+   * @return whether a same-origin {@code 307} or {@code 308} redirection of a {@code POST} or {@code PUT} request is
+   *         followed with the request body
+   */
+  public boolean isPreserveBody() {
+    return preserveBody;
+  }
+
+  /**
+   * Set whether a same-origin {@code 307} or {@code 308} redirection of a {@code POST} or {@code PUT} request is
+   * followed with the request body, the default being {@code false}.
+   * <p>
+   * The body is buffered in memory up to {@link #getMaxBufferedSize()} bytes. When the body exceeds this size, the
+   * request does not follow redirections. A cross-origin redirection of such a request is never followed.
+   *
+   * @param preserveBody whether to follow the redirection with the request body
+   * @return a reference to this, so the API can be used fluently
+   */
+  public ClientRedirectConfig setPreserveBody(boolean preserveBody) {
+    this.preserveBody = preserveBody;
     return this;
   }
 

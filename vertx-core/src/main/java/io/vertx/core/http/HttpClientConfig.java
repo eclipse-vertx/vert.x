@@ -146,6 +146,7 @@ public class HttpClientConfig {
     ClientRedirectConfig redirectConfig = new ClientRedirectConfig();
     redirectConfig.setMaxRedirects(options.getMaxRedirects());
     redirectConfig.setMaxBufferedSize(options.getMaxRedirectBufferedSize());
+    redirectConfig.setPreserveBody(options.isPreserveRedirectBody());
     if (options.getCrossOriginRedirectBlockedHeaders() != null) {
       redirectConfig.setCrossOriginBlockedHeaders(options.getCrossOriginRedirectBlockedHeaders());
     }

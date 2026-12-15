@@ -166,7 +166,8 @@ public final class HttpClientBuilderInternal implements HttpClientBuilder {
     if (redirectHandler == null) {
       redirectHandler = new DefaultRedirectHandler(
         new ArrayList<>(redirectConfig.getSameOriginBlockedHeaders()),
-        new ArrayList<>(redirectConfig.getCrossOriginBlockedHeaders())
+        new ArrayList<>(redirectConfig.getCrossOriginBlockedHeaders()),
+        redirectConfig.isPreserveBody()
       );
     }
     return new LegacyHttpClient(
@@ -188,6 +189,7 @@ public final class HttpClientBuilderInternal implements HttpClientBuilder {
       config.getDefaultPort(),
       redirectConfig.getMaxRedirects(),
       redirectConfig.getMaxBufferedSize(),
+      redirectConfig.isPreserveBody(),
       versions,
       sslOptions,
       connectHandler,
@@ -218,6 +220,7 @@ public final class HttpClientBuilderInternal implements HttpClientBuilder {
       int defaultPort,
       int maxRedirects,
       int maxRedirectBufferSize,
+      boolean preserveRedirectBody,
       List<HttpVersion> versions,
       ClientSSLOptions sslOptions,
       Handler<HttpConnection> connectHandler,
@@ -227,7 +230,7 @@ public final class HttpClientBuilderInternal implements HttpClientBuilder {
       HttpClientOptions options) {
       super(vertx, resolver, redirectHandler, httpMetrics, poolOptions, defaultProxyOptions, nonProxyHosts, loadBalancer,
         followAlternativeServices, resolverKeepAlive, resolverMaxTtl, verifyHost, validateUri, defaultSsl, defaultHost, defaultPort,
-        maxRedirects, maxRedirectBufferSize, versions, sslOptions, connectHandler, tcpTransport, quicTransport,
+        maxRedirects, maxRedirectBufferSize, preserveRedirectBody, versions, sslOptions, connectHandler, tcpTransport, quicTransport,
         config.getTcpConfig().getConnectTimeout() != null ? config.getTcpConfig().getConnectTimeout().toMillis() : 0L,
         config.getQuicConfig().getConnectTimeout() != null ? config.getQuicConfig().getConnectTimeout().toMillis() : 0L);
       this.config = config;

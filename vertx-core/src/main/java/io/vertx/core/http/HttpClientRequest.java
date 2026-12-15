@@ -118,12 +118,12 @@ public interface HttpClientRequest extends WriteStream<Buffer> {
   int getMaxRedirects();
 
   /**
-   * @return the maximum size in bytes of the redirect buffer when redirecting QUERY requests
+   * @return the maximum size in bytes of the redirect buffer when redirecting a request with its body
    */
   int maxRedirectBufferSize();
 
   /**
-   * Set the maximum size of the redirect buffer in bytes when redirecting QUERY requests.
+   * Set the maximum size of the redirect buffer in bytes when redirecting a request with its body.
    *
    * @param maxRedirectBufferSize the maximum buffer size
    * @return a reference to this, so the API can be used fluently

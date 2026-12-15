@@ -146,6 +146,11 @@ public class HttpClientOptions extends ClientOptionsBase {
    */
   public static final int DEFAULT_MAX_REDIRECT_BUFFERED_SIZE = 4 * 1024;
 
+  /**
+   * Default value of whether a same-origin {@code 307} or {@code 308} redirection of a {@code POST} or {@code PUT} request is followed = {@code false}
+   */
+  public static final boolean DEFAULT_PRESERVE_REDIRECT_BODY = false;
+
   /*
    * Default force SNI = {@code false}
    */
@@ -207,6 +212,7 @@ public class HttpClientOptions extends ClientOptionsBase {
   private HttpVersion protocolVersion;
   private int maxRedirects;
   private int maxRedirectBufferedSize;
+  private boolean preserveRedirectBody;
   private Set<String> sameOriginRedirectBlockedHeaders;
   private Set<String> crossOriginRedirectBlockedHeaders;
   private boolean forceSni;
@@ -251,6 +257,7 @@ public class HttpClientOptions extends ClientOptionsBase {
     this.protocolVersion = other.protocolVersion;
     this.maxRedirects = other.maxRedirects;
     this.maxRedirectBufferedSize = other.maxRedirectBufferedSize;
+    this.preserveRedirectBody = other.preserveRedirectBody;
     this.sameOriginRedirectBlockedHeaders = other.sameOriginRedirectBlockedHeaders != null ? new HashSet<>(other.sameOriginRedirectBlockedHeaders) : null;
     this.crossOriginRedirectBlockedHeaders = other.crossOriginRedirectBlockedHeaders != null ? new HashSet<>(other.crossOriginRedirectBlockedHeaders) : null;
     this.forceSni = other.forceSni;
@@ -292,6 +299,7 @@ public class HttpClientOptions extends ClientOptionsBase {
     protocolVersion = DEFAULT_PROTOCOL_VERSION;
     maxRedirects = DEFAULT_MAX_REDIRECTS;
     maxRedirectBufferedSize = DEFAULT_MAX_REDIRECT_BUFFERED_SIZE;
+    preserveRedirectBody = DEFAULT_PRESERVE_REDIRECT_BODY;
     forceSni = DEFAULT_FORCE_SNI;
     tracingPolicy = DEFAULT_TRACING_POLICY;
     shared = DEFAULT_SHARED;
@@ -962,14 +970,14 @@ public class HttpClientOptions extends ClientOptionsBase {
   }
 
   /**
-   * @return the maximum size in bytes of the redirect buffer when redirecting QUERY requests
+   * @return the maximum size in bytes of the redirect buffer when redirecting a request with its body
    */
   public int getMaxRedirectBufferedSize() {
     return maxRedirectBufferedSize;
   }
 
   /**
-   * Set the maximum size of the redirect buffer in bytes when redirecting QUERY requests.
+   * Set the maximum size of the redirect buffer in bytes when redirecting a request with its body.
    *
    * @param maxRedirectBufferedSize the maximum buffer size
    * @return a reference to this, so the API can be used fluently
@@ -977,6 +985,27 @@ public class HttpClientOptions extends ClientOptionsBase {
   public HttpClientOptions setMaxRedirectBufferedSize(int maxRedirectBufferedSize) {
     Arguments.require(maxRedirectBufferedSize >= 0, "Max redirect buffer size must be >= 0");
     this.maxRedirectBufferedSize = maxRedirectBufferedSize;
+    return this;
+  }
+
+  /**
+   * @return whether a same-origin {@code 307} or {@code 308} redirection of a {@code POST} or {@code PUT} request is
+   *         followed with the request body
+   */
+  public boolean isPreserveRedirectBody() {
+    return preserveRedirectBody;
+  }
+
+  /**
+   * Set whether a same-origin {@code 307} or {@code 308} redirection of a {@code POST} or {@code PUT} request is
+   * followed with the request body, the default being {@link #DEFAULT_PRESERVE_REDIRECT_BODY}.
+   *
+   * @param preserveRedirectBody whether to follow the redirection with the request body
+   * @return a reference to this, so the API can be used fluently
+   * @see ClientRedirectConfig#setPreserveBody(boolean)
+   */
+  public HttpClientOptions setPreserveRedirectBody(boolean preserveRedirectBody) {
+    this.preserveRedirectBody = preserveRedirectBody;
     return this;
   }
 

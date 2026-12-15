@@ -70,7 +70,8 @@ public class HttpClientRequestImpl extends HttpClientRequestBase implements Http
   private boolean isConnect;
   private String traceOperation;
   private int maxRedirectBufferSize = HttpClientOptions.DEFAULT_MAX_REDIRECT_BUFFERED_SIZE;
-  private List<Buffer> bodyBuffer;
+  private List<Buffer> bufferedBody;
+  boolean preserveRedirectBody;
 
   public HttpClientRequestImpl(HostAndPort authority, HttpConnection connection, HttpClientStream stream, boolean validateUri) {
     super(authority, connection, stream, stream.context().promise(), HttpMethod.GET, "/", validateUri);
@@ -457,19 +458,18 @@ public class HttpClientRequestImpl extends HttpClientRequestBase implements Http
     next.setMaxRedirects(maxRedirects);
     HttpClientRequestImpl nextImpl = (HttpClientRequestImpl) next;
     nextImpl.numberOfRedirections = numberOfRedirections + 1;
-    nextImpl.bodyBuffer = bodyBuffer;
     endFuture.onComplete(ar -> {
       if (ar.succeeded()) {
         if (timeoutMs > 0) {
           next.idleTimeout(timeoutMs);
         }
-        if (next.getMethod() == HttpMethod.QUERY && bodyBuffer != null && !bodyBuffer.isEmpty()) {
+        if (next.getMethod() == getMethod() && bufferedBody != null && !bufferedBody.isEmpty()) {
           Buffer redirectBody;
-          if (bodyBuffer.size() == 1) {
-            redirectBody = bodyBuffer.get(0);
+          if (bufferedBody.size() == 1) {
+            redirectBody = bufferedBody.get(0);
           } else {
             CompositeByteBuf composite = Unpooled.compositeBuffer();
-            for (Buffer b : bodyBuffer) {
+            for (Buffer b : bufferedBody) {
               composite.addComponent(true, ((BufferInternal) b).getByteBuf());
             }
             redirectBody = BufferInternal.buffer(composite);
@@ -610,22 +610,22 @@ public class HttpClientRequestImpl extends HttpClientRequestBase implements Http
         if (trailersSent) {
           return new FailedWrite(context, new IllegalStateException("Request already complete"));
         }
-        if (followRedirects && getMethod() == HttpMethod.QUERY) {
+        if (followRedirects && buffersBody(getMethod())) {
           if (buff != null) {
             int currentLen = 0;
-            if (bodyBuffer != null) {
-              for (Buffer b : bodyBuffer) {
+            if (bufferedBody != null) {
+              for (Buffer b : bufferedBody) {
                 currentLen += b.length();
               }
             }
             if (currentLen + buff.readableBytes() > maxRedirectBufferSize) {
               followRedirects = false;
-              bodyBuffer = null;
+              bufferedBody = null;
             } else {
-              if (bodyBuffer == null) {
-                bodyBuffer = new ArrayList<>();
+              if (bufferedBody == null) {
+                bufferedBody = new ArrayList<>();
               }
-              bodyBuffer.add(Buffer.buffer(ByteBufUtil.getBytes(buff)));
+              bufferedBody.add(Buffer.buffer(ByteBufUtil.getBytes(buff)));
             }
           }
         }
@@ -708,6 +708,13 @@ public class HttpClientRequestImpl extends HttpClientRequestBase implements Http
         ReferenceCountUtil.release(buff);
       }
     }
+  }
+
+  /**
+   * @return whether the body of a request with the given method is buffered to be sent again on a redirection
+   */
+  private boolean buffersBody(HttpMethod method) {
+    return method == HttpMethod.QUERY || (preserveRedirectBody && (method == HttpMethod.POST || method == HttpMethod.PUT));
   }
 
   private HttpRequestHead head() {
