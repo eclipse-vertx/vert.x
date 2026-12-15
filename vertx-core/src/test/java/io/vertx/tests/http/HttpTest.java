@@ -2316,6 +2316,129 @@ public abstract class HttpTest extends SimpleHttpTest2 {
   }
 
   @Test
+  public void testInterimResponses() throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp.writeInterimResponse(100);
+      resp.writeInterimResponse(103, HttpHeaders.headers().set("wibble", "wibble-103-value-1"));
+      resp.writeInterimResponse(103, HttpHeaders.headers().set("wibble", "wibble-103-value-2"));
+      resp.putHeader("wibble", "wibble-200-value").end("response-body");
+    });
+    startServer(testAddress);
+    List<String> interimResponses = Collections.synchronizedList(new ArrayList<>());
+    Buffer body = client
+      .request(requestOptions)
+      .compose(req -> req
+        .interimResponseHandler(interim -> {
+          assertEquals(req.version(), interim.version());
+          interimResponses.add(interim.statusCode() + ":" + interim.getHeader("wibble"));
+        })
+        .send()
+        .expecting(HttpResponseExpectation.SC_OK)
+        .compose(resp -> {
+          assertEquals("wibble-200-value", resp.headers().get("wibble"));
+          return resp.body();
+        }))
+      .await();
+    assertEquals(Buffer.buffer("response-body"), body);
+    assertEquals(List.of("100:null", "103:wibble-103-value-1", "103:wibble-103-value-2"), interimResponses);
+  }
+
+  @Test
+  public void testInterimResponseHandlerReplacesContinueAndEarlyHintsHandlers() throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp.writeContinue();
+      resp.writeEarlyHints(HttpHeaders.headers().set("wibble", "wibble-103-value"));
+      resp.end();
+    });
+    startServer(testAddress);
+    List<String> events = Collections.synchronizedList(new ArrayList<>());
+    client
+      .request(requestOptions)
+      .compose(req -> req
+        .continueHandler(v -> events.add("continue"))
+        .earlyHintsHandler(headers -> events.add("early-hints"))
+        .interimResponseHandler(interim -> events.add("interim:" + interim.statusCode()))
+        .send()
+        .expecting(HttpResponseExpectation.SC_OK)
+        .compose(HttpClientResponse::end))
+      .await();
+    assertEquals(List.of("interim:100", "interim:103"), events);
+  }
+
+  @Test
+  public void testUnsetInterimResponseHandler() throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp.writeContinue();
+      resp.writeEarlyHints(HttpHeaders.headers().set("wibble", "wibble-103-value"));
+      resp.end();
+    });
+    startServer(testAddress);
+    List<String> events = Collections.synchronizedList(new ArrayList<>());
+    client
+      .request(requestOptions)
+      .compose(req -> req
+        .continueHandler(v -> events.add("continue"))
+        .earlyHintsHandler(headers -> events.add("early-hints"))
+        .interimResponseHandler(interim -> events.add("interim:" + interim.statusCode()))
+        .interimResponseHandler(null)
+        .send()
+        .expecting(HttpResponseExpectation.SC_OK)
+        .compose(HttpClientResponse::end))
+      .await();
+    assertEquals(List.of("continue", "early-hints"), events);
+  }
+
+  @Test
+  public void testWriteInterimResponseInvalidStatusCode() throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      for (int statusCode : new int[]{99, 101, 102, 104, 200, 204}) {
+        try {
+          resp.writeInterimResponse(statusCode);
+          fail("Expected a failure for " + statusCode);
+        } catch (IllegalArgumentException expected) {
+        }
+      }
+      resp.end();
+    });
+    startServer(testAddress);
+    client
+      .request(requestOptions)
+      .compose(req -> req
+        .send()
+        .expecting(HttpResponseExpectation.SC_OK)
+        .compose(HttpClientResponse::end))
+      .await();
+  }
+
+  @Test
+  public void testWriteInterimResponseAfterHead() throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp.setChunked(true);
+      resp.write("response-");
+      try {
+        resp.writeInterimResponse(103);
+        fail("Expected a failure");
+      } catch (IllegalStateException expected) {
+      }
+      resp.end("body");
+    });
+    startServer(testAddress);
+    Buffer body = client
+      .request(requestOptions)
+      .compose(req -> req
+        .send()
+        .expecting(HttpResponseExpectation.SC_OK)
+        .compose(HttpClientResponse::body))
+      .await();
+    assertEquals(Buffer.buffer("response-body"), body);
+  }
+
+  @Test
   public void testClientDrainHandler(Checkpoint checkpoint) throws Exception {
     pausingServer(resumeFuture -> {
       client
@@ -4306,6 +4429,7 @@ public abstract class HttpTest extends SimpleHttpTest2 {
       public Future<Void> write(String chunk, String enc) { throw new UnsupportedOperationException(); }
       public HttpClientRequest traceOperation(String op) { throw new UnsupportedOperationException(); }
       public String traceOperation() { throw new UnsupportedOperationException(); }
+      public HttpClientRequest interimResponseHandler(@Nullable Handler<HttpResponseHead> handler) { throw new UnsupportedOperationException(); }
       public HttpClientRequest continueHandler(@Nullable Handler<Void> handler) { throw new UnsupportedOperationException(); }
       public boolean isFollowRedirects() { throw new UnsupportedOperationException(); }
       public int getMaxRedirects() { throw new UnsupportedOperationException(); }

@@ -1897,7 +1897,50 @@ TIP: `HttpClientConnection` extends `HttpClient`
 
 A client connection can handle a certain amount of concurrent requests. When the max number of connection is reached, any subsequent request is queued until a slot is available.
 
-=== 100-Continue handling
+=== Interim responses
+
+Before it sends the response, a server can send any number of interim responses. An interim response has a status
+and headers, and no body. The actual response is transmitted after the interim responses. The supported interim responses are `100 (Continue)` and `103 (Early Hints)`.
+
+Vert.x provides two APIs to deal with interim responses, you can use one or the other:
+
+- a generic API, handling any interim response with its status code and its headers, described in the <<_generic_interim_responses>> section
+- a specific API for each interim response, described in the <<_100_continue_handling>> and <<_early_hints>> sections
+
+==== Generic interim responses
+
+On the server, {@link io.vertx.core.http.HttpServerResponse#writeInterimResponse(int,io.vertx.core.MultiMap)} writes
+an interim response, it can be called until the head of the response is written:
+
+[source,$lang]
+----
+{@link examples.HttpExamples#interimResponsesServer}
+----
+
+On the client, you can set an {@link io.vertx.core.http.HttpClientRequest#interimResponseHandler(io.vertx.core.Handler)}
+on the request, it is called with each interim response the server sends, before the response:
+
+[source,$lang]
+----
+{@link examples.HttpExamples#interimResponsesClient}
+----
+
+On the server the generic and the specific API can be mixed freely: the specific methods are shortcuts for the
+generic one.
+
+On the client, a request uses either the generic API or the specific API:
+
+- by default, when no interim response handler is set, the request uses the specific API: it calls its
+{@link io.vertx.core.http.HttpClientRequest#continueHandler(io.vertx.core.Handler)} for a `100` interim response and its
+{@link io.vertx.core.http.HttpClientRequest#earlyHintsHandler(io.vertx.core.Handler)} for a `103` interim response
+- when an interim response handler is set, the request uses the generic API: the handler handles every interim
+response, the continue handler and the early hints handler are not called
+
+Setting the interim response handler to `null` restores the default.
+
+==== 100-Continue handling
+
+`100 (Continue)` is an interim response.
 
 According to the http://www.w3.org/Protocols/rfc2616/rfc2616-sec8.html[HTTP 1.1 specification] a client can set a
 header `Expect: 100-Continue` and send the request header before sending the rest of the request body.
@@ -1931,7 +1974,7 @@ This is done by setting the option {@link io.vertx.core.http.HttpServerConfig#se
 
 If you'd prefer to decide whether to send back continue responses manually, then this property should be set to
 `false` (the default), then you can inspect the headers and call {@link io.vertx.core.http.HttpServerResponse#writeContinue()}
-to have the client continue sending the body:
+to have the client continue sending the body, this is the same as writing a `100` interim response:
 
 [source,$lang]
 ----
@@ -1945,6 +1988,31 @@ cannot be a logical protocol constraint):
 [source,$lang]
 ----
 {@link examples.HttpExamples#expectContinueServerRejectContinue}
+----
+
+==== Early hints
+
+`103 (Early Hints)` is an interim response a server uses to send headers to the client before the response, usually
+`Link` headers the client can start to act upon while the server prepares the response.
+
+A server can send several `103` interim responses before the response: the early hints can be written several
+times on the server until the response is written, and the client handler is called for each of them until the
+response arrives.
+
+On the server, {@link io.vertx.core.http.HttpServerResponse#writeEarlyHints(io.vertx.core.MultiMap)} writes a `103`
+interim response with the given headers:
+
+[source,$lang]
+----
+{@link examples.HttpExamples#earlyHintsServer}
+----
+
+On the client, you can set an {@link io.vertx.core.http.HttpClientRequest#earlyHintsHandler(io.vertx.core.Handler)}
+on the request, it is called with the headers of each `103` interim response the server sends:
+
+[source,$lang]
+----
+{@link examples.HttpExamples#earlyHintsClient}
 ----
 
 === HTTP connections

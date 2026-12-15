@@ -55,6 +55,7 @@ public class HttpClientRequestImpl extends HttpClientRequestBase implements Http
   private final Promise<Void> endPromise;
   private final Future<Void> endFuture;
   private boolean chunked;
+  private Handler<io.vertx.core.http.HttpResponseHead> interimResponseHandler = this::handleDefaultInterimResponse;
   private Handler<Void> continueHandler;
   private Handler<MultiMap> earlyHintsHandler;
   private Handler<Void> drainHandler;
@@ -307,6 +308,15 @@ public class HttpClientRequestImpl extends HttpClientRequestBase implements Http
   }
 
   @Override
+  public synchronized HttpClientRequest interimResponseHandler(Handler<io.vertx.core.http.HttpResponseHead> handler) {
+    if (handler != null) {
+      checkEnded();
+    }
+    this.interimResponseHandler = handler != null ? handler : this::handleDefaultInterimResponse;
+    return this;
+  }
+
+  @Override
   public synchronized HttpClientRequest continueHandler(Handler<Void> handler) {
     if (handler != null) {
       checkEnded();
@@ -484,12 +494,20 @@ public class HttpClientRequestImpl extends HttpClientRequestBase implements Http
 
   @Override
   void handleInterimResponse(HttpResponseHead interim) {
-    switch (interim.statusCode) {
+    Handler<io.vertx.core.http.HttpResponseHead> handler;
+    synchronized (this) {
+      handler = interimResponseHandler;
+    }
+    context.dispatch(new HttpClientInterimResponse(stream.version(), interim), handler);
+  }
+
+  private void handleDefaultInterimResponse(io.vertx.core.http.HttpResponseHead interim) {
+    switch (interim.statusCode()) {
       case 100:
         handleContinue();
         break;
       case 103:
-        handleEarlyHints(interim.headers);
+        handleEarlyHints(interim.headers());
         break;
     }
   }

@@ -252,19 +252,50 @@ public interface HttpServerResponse extends WriteStream<Buffer> {
   Future<Void> write(String chunk);
 
   /**
+   * Write an interim response, sent before the final response.
+   * <p>
+   * The supported interim responses are {@code 100} (Continue) and {@code 103} (Early Hints).
+   * <p>
+   * Any number of interim responses can be written until the head of the response is written.
+   *
+   * @param statusCode the status code of the interim response
+   * @param headers the headers of the interim response
+   * @return a future completed when the interim response is written
+   * @throws IllegalArgumentException when the status code is not the status code of a supported interim response
+   * @throws IllegalStateException when the head of the response has already been written
+   */
+  Future<Void> writeInterimResponse(int statusCode, MultiMap headers);
+
+  /**
+   * Like {@link #writeInterimResponse(int, MultiMap)} with no headers.
+   */
+  default Future<Void> writeInterimResponse(int statusCode) {
+    return writeInterimResponse(statusCode, HttpHeaders.headers());
+  }
+
+  /**
    * Used to write an interim 100 Continue response to signify that the client should send the rest of the request.
    * Must only be used if the request contains an "Expect:100-Continue" header
-   * @return a reference to this, so the API can be used fluently
+   * <p>
+   * This is the same as {@code writeInterimResponse(100)}.
+   *
+   * @return a future completed when the interim response is written
    */
-  Future<Void> writeContinue();
+  default Future<Void> writeContinue() {
+    return writeInterimResponse(100);
+  }
 
   /**
    * Used to write an interim 103 Early Hints response to return some HTTP headers before the final HTTP message.
+   * <p>
+   * This is the same as {@code writeInterimResponse(103, headers)}.
    *
    * @param headers  headers to write
    * @return a future
    */
-  Future<Void> writeEarlyHints(MultiMap headers);
+  default Future<Void> writeEarlyHints(MultiMap headers) {
+    return writeInterimResponse(103, headers);
+  }
 
   /**
    * Same as {@link #end(Buffer)} but writes a String in UTF-8 encoding before ending the response.

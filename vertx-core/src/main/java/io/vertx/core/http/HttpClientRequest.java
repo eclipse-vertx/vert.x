@@ -329,12 +329,32 @@ public interface HttpClientRequest extends WriteStream<Buffer> {
   Future<Void> write(String chunk, String enc);
 
   /**
+   * Set a handler called with each interim response the server sends before the response.
+   * <p>
+   * The supported interim responses are {@code 100} (Continue) and {@code 103} (Early Hints).
+   * <p>
+   * By default, that is when no handler is set or when the handler is set to {@code null}, an interim response is
+   * handled according to its status code: the {@link #continueHandler(Handler) continue handler} is called for a
+   * {@code 100} interim response and the {@link #earlyHintsHandler(Handler) early hints handler} is called for a
+   * {@code 103} interim response.
+   * <p>
+   * Setting a handler replaces this default: the handler handles every interim response, the continue handler and the
+   * early hints handler are not called anymore.
+   *
+   * @return a reference to this, so the API can be used fluently
+   */
+  @Fluent
+  HttpClientRequest interimResponseHandler(@Nullable Handler<HttpResponseHead> handler);
+
+  /**
    * If you send an HTTP request with the header {@code Expect} set to the value {@code 100-continue}
    * and the server responds with an interim HTTP response with a status code of {@code 100} and a Continue handler
    * has been set using this method, then the {@code handler} will be called.
    * <p>
    * You can then continue to write data to the request body and later end it. This is normally used in conjunction with
    * the {@link #writeHead()} method to force the request header to be written before the request has ended.
+   * <p>
+   * This handler is not called when an {@link #interimResponseHandler(Handler) interim response handler} is set.
    *
    * @return a reference to this, so the API can be used fluently
    */
@@ -344,6 +364,8 @@ public interface HttpClientRequest extends WriteStream<Buffer> {
   /**
    * If the server responds with an interim HTTP response with a status code of {@code 103} and a Early Hints handler
    * has been set using this method, then the {@code handler} will be called.
+   * <p>
+   * This handler is not called when an {@link #interimResponseHandler(Handler) interim response handler} is set.
    *
    * @return a reference to this, so the API can be used fluently
    */

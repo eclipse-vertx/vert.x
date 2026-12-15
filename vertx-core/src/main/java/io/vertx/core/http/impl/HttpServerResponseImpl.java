@@ -265,13 +265,16 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
   }
 
   @Override
-  public Future<Void> writeContinue() {
-    return writeInterimResponse(HttpResponseStatus.CONTINUE, conn.newHeaders());
-  }
-
-  private Future<Void> writeInterimResponse(HttpResponseStatus status, MultiMap headers) {
+  public Future<Void> writeInterimResponse(int statusCode, MultiMap headers) {
+    if (statusCode != 100 && statusCode != 103) {
+      throw new IllegalArgumentException("Not a supported interim response status code: " + statusCode);
+    }
     checkHeadWritten();
-    return stream.writeHead(new HttpResponseHead(status.code(), status.reasonPhrase(), headers));
+    MultiMap interimHeaders = conn.newHeaders();
+    for (Entry<String, String> header : headers) {
+      interimHeaders.add(header.getKey(), header.getValue());
+    }
+    return stream.writeHead(new HttpResponseHead(statusCode, HttpResponseStatus.valueOf(statusCode).reasonPhrase(), interimHeaders));
   }
 
   @Override
@@ -283,15 +286,6 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
       throw new IllegalStateException(HEAD_ALREADY_SENT);
     }
     return fut;
-  }
-
-  @Override
-  public Future<Void> writeEarlyHints(MultiMap headers) {
-    MultiMap http2Headers = conn.newHeaders();
-    for (Entry<String, String> header : headers) {
-      http2Headers.add(header.getKey(), header.getValue());
-    }
-    return writeInterimResponse(HttpResponseStatus.EARLY_HINTS, http2Headers);
   }
 
   @Override

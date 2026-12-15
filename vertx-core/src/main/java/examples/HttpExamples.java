@@ -1361,6 +1361,72 @@ public class HttpExamples {
     });
   }
 
+  public void earlyHintsServer(HttpServer httpServer) {
+
+    httpServer.requestHandler(request -> {
+      HttpServerResponse response = request.response();
+
+      // Send the early hints
+      response.writeEarlyHints(HttpHeaders
+        .headers()
+        .add("Link", "</style.css>; rel=preload; as=style")
+        .add("Link", "</script.js>; rel=preload; as=script"));
+
+      // Then send the response
+      response.end("Hello World");
+    });
+  }
+
+  public void earlyHintsClient(HttpClient client) {
+
+    client.request(HttpMethod.GET, "some-uri")
+      .onSuccess(request -> {
+
+        request.earlyHintsHandler(headers -> {
+          for (String link : headers.getAll("Link")) {
+            System.out.println("Early hint " + link);
+          }
+        });
+
+        request.send().onSuccess(response -> {
+          System.out.println("Received response with status code " + response.statusCode());
+        });
+      });
+  }
+
+  public void interimResponsesServer(HttpServer httpServer) {
+
+    httpServer.requestHandler(request -> {
+      HttpServerResponse response = request.response();
+
+      // Send some headers before the response
+      response.writeInterimResponse(103, HttpHeaders
+        .headers()
+        .add("Link", "</style.css>; rel=preload; as=style"));
+
+      // Then send the response
+      response.end("Hello World");
+    });
+  }
+
+  public void interimResponsesClient(HttpClient client) {
+
+    client.request(HttpMethod.GET, "some-uri")
+      .onSuccess(request -> {
+
+        request.interimResponseHandler(interim -> {
+          System.out.println("Received interim response with status code " + interim.statusCode());
+          if (interim.statusCode() == 103) {
+            System.out.println("Early hint " + interim.getHeader("Link"));
+          }
+        });
+
+        request.send().onSuccess(response -> {
+          System.out.println("Received response with status code " + response.statusCode());
+        });
+      });
+  }
+
   public void expectContinueServerRejectContinue(HttpServer httpServer) {
 
     httpServer.requestHandler(request -> {
