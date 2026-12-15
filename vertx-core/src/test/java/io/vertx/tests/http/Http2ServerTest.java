@@ -3045,6 +3045,7 @@ public class Http2ServerTest extends Http2TestBase {
   }
 
   private void testUpgradeFailure(Context context, BiConsumer<HttpClient, Handler<AsyncResult<HttpClientResponse>>> doRequest) throws Exception {
+    waitFor(2);
     server.close();
     server = vertx.createHttpServer(new HttpServerOptions(serverOptions).setHost(DEFAULT_HTTP_HOST).setPort(DEFAULT_HTTP_PORT).setUseAlpn(false).setSsl(false));
     server.requestHandler(req -> {
@@ -3057,9 +3058,38 @@ public class Http2ServerTest extends Http2TestBase {
     doRequest.accept(client, TestUtils.onSuccess(resp -> {
       Assert.assertEquals(400, resp.statusCode());
       Assert.assertEquals(HttpVersion.HTTP_1_1, resp.version());
-      testComplete();
+      resp.request().connection().closeHandler(v -> complete());
+      complete();
     }));
-    await();
+    await(5, TimeUnit.SECONDS);
+  }
+
+  @Test
+  public void testUpgradeToClearTextDisabled() throws Exception {
+    server.close();
+    server = vertx.createHttpServer(new HttpServerOptions(serverOptions).setHost(DEFAULT_HTTP_HOST).setPort(DEFAULT_HTTP_PORT).setUseAlpn(false).setSsl(false).setHttp2ClearTextEnabled(false));
+    server.requestHandler(req -> {
+      Assert.assertEquals(HttpVersion.HTTP_1_1, req.version());
+      req.response().end("the-response");
+    });
+    startServer(vertx.getOrCreateContext());
+    client.close();
+    client = vertx.createHttpClient(clientOptions.setProtocolVersion(HttpVersion.HTTP_1_1).setUseAlpn(false).setSsl(false));
+    HttpClientRequest request = client.request(new RequestOptions()
+      .setPort(DEFAULT_HTTP_PORT)
+      .setHost(DEFAULT_HTTP_HOST)
+      .setURI("/somepath")).await(20, TimeUnit.SECONDS);
+    Buffer body = request
+      .putHeader("Upgrade", "h2c")
+      .putHeader("Connection", "Upgrade, HTTP2-Settings")
+      .putHeader("HTTP2-Settings", HttpUtils.encodeSettings(new io.vertx.core.http.Http2Settings()))
+      .send()
+      .compose(response -> {
+        Assert.assertEquals(200, response.statusCode());
+        Assert.assertEquals(HttpVersion.HTTP_1_1, response.version());
+        return response.body();
+      }).await(20, TimeUnit.SECONDS);
+    Assert.assertEquals("the-response", body.toString());
   }
 
   @Test
