@@ -20,6 +20,8 @@ import io.vertx.core.http.impl.websocket.ServerWebSocketHandshaker;
 
 import java.util.Set;
 
+import static io.vertx.core.http.HttpHeaders.CLOSE;
+import static io.vertx.core.http.HttpHeaders.CONNECTION;
 import static io.vertx.core.http.HttpHeaders.UPGRADE;
 import static io.vertx.core.http.HttpHeaders.WEBSOCKET;
 
@@ -28,12 +30,15 @@ import static io.vertx.core.http.HttpHeaders.WEBSOCKET;
  * <ul>
  *   <li>{@code ServerWebSocket} dispatch to a WebSocket handler when necessary.</li>
  *   <li>invalid HTTP version sent by the client</li>
+ *   <li>HTTP/2 clear text upgrade requests that have not been upgraded</li>
  * </ul>
  *
  *
  * @author <a href="mailto:julien@julienviet.com">Julien Viet</a>
  */
 public class Http1ServerRequestHandler implements Handler<HttpServerRequest> {
+
+  private static final String H2C = "h2c";
 
   private final Set<HttpVersion> versions;
   private final HttpServerConnectionHandler handlers;
@@ -48,7 +53,10 @@ public class Http1ServerRequestHandler implements Handler<HttpServerRequest> {
     Handler<ServerWebSocket> wsHandler = handlers.webSocketHandler;
     Handler<ServerWebSocketHandshake> wsHandshakeHandler = handlers.webSocketHandshakeHandler;
     Handler<HttpServerRequest> reqHandler = handlers.requestHandler;
-    if (wsHandler != null || wsHandshakeHandler != null) {
+    if (versions.contains(HttpVersion.HTTP_2) && !req.isSSL() && req.headers().contains(UPGRADE, H2C, true)) {
+      req.response().setStatusCode(400).putHeader(CONNECTION, CLOSE).end();
+      req.connection().close();
+    } else if (wsHandler != null || wsHandshakeHandler != null) {
       if (req.headers().contains(UPGRADE, WEBSOCKET, true)) {
         // Missing upgrade header + null request handler will be handled when creating the handshake by sending a 400 error
         ((Http1ServerRequest)req).webSocketHandshake().onComplete(ar -> {
