@@ -1884,6 +1884,35 @@ public class Http2ClientTest extends Http2TestBase {
   }
 
   @Test
+  public void testClearTextUpgradeInterimResponses() throws Exception {
+    server.close();
+    server = vertx.createHttpServer(new HttpServerOptions().setPort(DEFAULT_HTTP_PORT).setHost(DEFAULT_HTTPS_HOST));
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp.writeInterimResponse(102);
+      resp.writeInterimResponse(103, HttpHeaders.headers().set("wibble", "wibble-103-value"));
+      resp.end();
+    });
+    startServer(testAddress);
+    client.close();
+    client = vertx.createHttpClient(clientOptions.setDefaultPort(DEFAULT_HTTP_PORT).setUseAlpn(false).setSsl(false).setHttp2ClearTextUpgrade(true));
+    for (int i = 0;i < 2;i++) {
+      List<String> interimResponses = Collections.synchronizedList(new ArrayList<>());
+      client.request(requestOptions)
+        .compose(req -> req
+          .interimResponseHandler(interim -> interimResponses.add(interim.statusCode() + ":" + interim.getHeader("wibble")))
+          .send()
+          .compose(response -> {
+            Assert.assertEquals(HttpVersion.HTTP_2, response.version());
+            Assert.assertEquals(200, response.statusCode());
+            return response.end();
+          }))
+        .await();
+      Assert.assertEquals("request " + i, List.of("102:null", "103:wibble-103-value"), interimResponses);
+    }
+  }
+
+  @Test
   public void testClearTextUpgradeRequestTrailers() throws Exception {
     server.close();
     server = vertx.createHttpServer(new HttpServerOptions().setPort(DEFAULT_HTTP_PORT).setHost(DEFAULT_HTTPS_HOST));
