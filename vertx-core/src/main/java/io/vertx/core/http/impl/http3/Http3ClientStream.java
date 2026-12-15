@@ -55,7 +55,10 @@ public class Http3ClientStream extends Http3Stream<Http3ClientStream, Http3Clien
     HttpResponseHeaders responseHeaders = (HttpResponseHeaders) headers;
     responseHeaders.validate();
     int status = responseHeaders.status();
-    if (HttpResponseHead.isInterim(status)) {
+    if (status == 101) {
+      // HTTP/3 does not support 101 (RFC 9114 4.5): it is not the head of the response
+      return false;
+    } else if (HttpResponseHead.isInterim(status)) {
       MultiMap interimHeaders = Http1xHeaders.httpHeaders();
       headers.remove(io.vertx.core.http.HttpHeaders.PSEUDO_STATUS);
       for (Map.Entry<String, String> header : headers) {
