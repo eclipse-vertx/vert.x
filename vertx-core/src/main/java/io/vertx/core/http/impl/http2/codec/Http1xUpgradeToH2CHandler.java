@@ -27,7 +27,6 @@ import io.vertx.core.internal.tls.SslContextManager;
 import io.vertx.core.internal.net.SslChannelProvider;
 import io.vertx.core.net.impl.VertxHandler;
 
-import static io.netty.handler.codec.http.HttpResponseStatus.BAD_REQUEST;
 import static io.netty.handler.codec.http.HttpResponseStatus.SWITCHING_PROTOCOLS;
 import static io.netty.handler.codec.http.HttpVersion.HTTP_1_1;
 
@@ -117,12 +116,8 @@ public class Http1xUpgradeToH2CHandler extends ChannelInboundHandlerAdapter {
             }
           }
         }
-        if (handler == null) {
-          DefaultFullHttpResponse res = new DefaultFullHttpResponse(HTTP_1_1, BAD_REQUEST, Unpooled.EMPTY_BUFFER, false);
-          res.headers().set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE);
-          ctx.writeAndFlush(res);
-        }
-      } else {
+      }
+      if (handler == null) {
         initializer.configureHttp1Handler(ctx.pipeline(), sslContextManager);
         ctx.fireChannelRead(msg);
         ctx.pipeline().remove(this);
