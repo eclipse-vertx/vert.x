@@ -221,18 +221,6 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
     }
 
     @Override
-    public HttpClientStream continueHandler(Handler<Void> handler) {
-      delegate.continueHandler(handler);
-      return this;
-    }
-
-    @Override
-    public HttpClientStream earlyHintsHandler(Handler<MultiMap> handler) {
-      delegate.earlyHintsHandler(handler);
-      return this;
-    }
-
-    @Override
     public HttpClientStream pushHandler(Handler<HttpClientPush> handler) {
       delegate.pushHandler(handler);
       return this;
@@ -338,8 +326,6 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
       upgradedStream.exceptionHandler(exceptionHandler);
       upgradedStream.resetHandler(resetHandler);
       upgradedStream.drainHandler(drainHandler);
-      upgradedStream.continueHandler(continueHandler);
-      upgradedStream.earlyHintsHandler(earlyHintsHandler);
       upgradedStream.pushHandler(pushHandler);
       upgradedStream.customFrameHandler(unknownFrameHandler);
       upgradedStream.closeHandler(closeHandler);
@@ -348,8 +334,6 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
       upgradingStream.priorityChangeHandler(null);
       upgradingStream.exceptionHandler(null);
       upgradingStream.drainHandler(null);
-      upgradingStream.continueHandler(null);
-      upgradingStream.earlyHintsHandler(null);
       upgradingStream.pushHandler(null);
       upgradingStream.customFrameHandler(null);
       upgradingStream.closeHandler(null);
@@ -359,8 +343,6 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
       exceptionHandler = null;
       resetHandler = null;
       drainHandler = null;
-      continueHandler = null;
-      earlyHintsHandler = null;
       pushHandler = null;
       closeHandler = null;
       upgradedConnection.current = conn;
@@ -400,8 +382,6 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
     private Handler<Throwable> exceptionHandler;
     private Handler<Long> resetHandler;
     private Handler<Void> drainHandler;
-    private Handler<Void> continueHandler;
-    private Handler<MultiMap> earlyHintsHandler;
     private Handler<HttpClientPush> pushHandler;
     private Handler<HttpFrame> unknownFrameHandler;
     private Handler<Void> closeHandler;
@@ -494,28 +474,6 @@ public class Http2UpgradeClientConnection implements io.vertx.core.http.impl.Htt
     @Override
     public ByteBufAllocator allocator() {
       return upgradingStream.allocator();
-    }
-
-    @Override
-    public HttpClientStream continueHandler(Handler<Void> handler) {
-      if (upgradedStream != null) {
-        upgradedStream.continueHandler(handler);
-      } else {
-        upgradingStream.continueHandler(handler);
-        continueHandler = handler;
-      }
-      return this;
-    }
-
-    @Override
-    public HttpClientStream earlyHintsHandler(Handler<MultiMap> handler) {
-      if (upgradedStream != null) {
-        upgradedStream.earlyHintsHandler(handler);
-      } else {
-        upgradingStream.earlyHintsHandler(handler);
-        earlyHintsHandler = handler;
-      }
-      return this;
     }
 
     @Override

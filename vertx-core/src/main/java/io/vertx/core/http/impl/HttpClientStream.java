@@ -40,11 +40,13 @@ public interface HttpClientStream extends HttpStream {
     return head(request).write(BufferInternal.buffer(Unpooled.EMPTY_BUFFER));
   }
 
+  /**
+   * Set a handler called with each response head the stream receives: the head of each
+   * {@link HttpResponseHead#isInterim() interim} response, if any, then the head of the final response.
+   */
   HttpClientStream headHandler(Handler<HttpResponseHead> handler);
   HttpClientStream resetHandler(Handler<Long> handler);
   HttpClientStream exceptionHandler(Handler<Throwable> handler);
-  HttpClientStream continueHandler(Handler<Void> handler);
-  HttpClientStream earlyHintsHandler(Handler<MultiMap> handler);
   HttpClientStream pushHandler(Handler<HttpClientPush> handler);
   HttpClientStream customFrameHandler(Handler<HttpFrame> handler);
   HttpClientStream trailersHandler(Handler<MultiMap> handler);

@@ -35,8 +35,6 @@ import java.util.Map;
 public class Http3ClientStream extends Http3Stream<Http3ClientStream, Http3ClientConnection> implements HttpClientStream {
 
   private final ClientStreamObserver observer;
-  private Handler<Void> continueHandler;
-  private Handler<MultiMap> earlyHintsHandler;
   private Handler<HttpResponseHead> headHandler;
   private boolean endReceived;
 
@@ -58,22 +56,16 @@ public class Http3ClientStream extends Http3Stream<Http3ClientStream, Http3Clien
     responseHeaders.validate();
     int status = responseHeaders.status();
     switch (status) {
-      case 100: {
-        Handler<Void> handler = continueHandler;
-        if (handler != null) {
-          context.dispatch(null, handler);
-        }
-        return false;
-      }
+      case 100:
       case 103: {
-        MultiMap earlyHints = Http1xHeaders.httpHeaders();
+        MultiMap interimHeaders = Http1xHeaders.httpHeaders();
         headers.remove(io.vertx.core.http.HttpHeaders.PSEUDO_STATUS);
         for (Map.Entry<String, String> header : headers) {
-          earlyHints.add(header.getKey(), header.getValue());
+          interimHeaders.add(header.getKey(), header.getValue());
         }
-        Handler<MultiMap> handler = earlyHintsHandler;
+        Handler<HttpResponseHead> handler = headHandler;
         if (handler != null) {
-          context.dispatch(earlyHints, handler);
+          context.dispatch(new HttpResponseHead(status, HttpResponseStatus.valueOf(status).reasonPhrase(), interimHeaders), handler);
         }
         return false;
       }
@@ -149,18 +141,6 @@ public class Http3ClientStream extends Http3Stream<Http3ClientStream, Http3Clien
   @Override
   public HttpClientStream headHandler(Handler<HttpResponseHead> handler) {
     this.headHandler = handler;
-    return this;
-  }
-
-  @Override
-  public HttpClientStream continueHandler(Handler<Void> handler) {
-    this.continueHandler = handler;
-    return this;
-  }
-
-  @Override
-  public HttpClientStream earlyHintsHandler(Handler<MultiMap> handler) {
-    earlyHintsHandler = handler;
     return this;
   }
 

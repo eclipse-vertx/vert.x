@@ -142,18 +142,6 @@ class PooledHttpClientStream implements HttpClientStream, ContentEncoder {
   }
 
   @Override
-  public HttpClientStream continueHandler(Handler<Void> handler) {
-    delegate.continueHandler(handler);
-    return this;
-  }
-
-  @Override
-  public HttpClientStream earlyHintsHandler(Handler<MultiMap> handler) {
-    delegate.earlyHintsHandler(handler);
-    return this;
-  }
-
-  @Override
   public HttpClientStream pushHandler(Handler<HttpClientPush> handler) {
     delegate.pushHandler(handler);
     return this;
