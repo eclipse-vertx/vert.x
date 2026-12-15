@@ -1900,7 +1900,7 @@ A client connection can handle a certain amount of concurrent requests. When the
 === Interim responses
 
 Before it sends the response, a server can send any number of interim responses. An interim response has a status
-and headers, and no body. The actual response is transmitted after the interim responses. The supported interim responses are `100 (Continue)` and `103 (Early Hints)`.
+and headers, and no body. The actual response is transmitted after the interim responses. An interim response has a `1xx` status code other than `101`, such as `100 (Continue)`, `102 (Processing)` or `103 (Early Hints)`.
 
 Vert.x provides two APIs to deal with interim responses, you can use one or the other:
 
@@ -1932,7 +1932,8 @@ On the client, a request uses either the generic API or the specific API:
 
 - by default, when no interim response handler is set, the request uses the specific API: it calls its
 {@link io.vertx.core.http.HttpClientRequest#continueHandler(io.vertx.core.Handler)} for a `100` interim response and its
-{@link io.vertx.core.http.HttpClientRequest#earlyHintsHandler(io.vertx.core.Handler)} for a `103` interim response
+{@link io.vertx.core.http.HttpClientRequest#earlyHintsHandler(io.vertx.core.Handler)} for a `103` interim response,
+any other interim response is ignored
 - when an interim response handler is set, the request uses the generic API: the handler handles every interim
 response, the continue handler and the early hints handler are not called
 

@@ -1399,6 +1399,9 @@ public class HttpExamples {
     httpServer.requestHandler(request -> {
       HttpServerResponse response = request.response();
 
+      // Tell the client the request is being processed
+      response.writeInterimResponse(102);
+
       // Send some headers before the response
       response.writeInterimResponse(103, HttpHeaders
         .headers()

@@ -266,14 +266,22 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
 
   @Override
   public Future<Void> writeInterimResponse(int statusCode, MultiMap headers) {
-    if (statusCode != 100 && statusCode != 103) {
-      throw new IllegalArgumentException("Not a supported interim response status code: " + statusCode);
+    if (!HttpResponseHead.isInterim(statusCode)) {
+      throw new IllegalArgumentException("Not an interim response status code: " + statusCode);
     }
     checkHeadWritten();
     MultiMap interimHeaders = conn.newHeaders();
     for (Entry<String, String> header : headers) {
       interimHeaders.add(header.getKey(), header.getValue());
     }
+    // Connection-specific headers are forbidden on HTTP/2 (RFC 9113 8.2.2) and HTTP/3 (RFC 9114 4.2)
+    interimHeaders.remove(io.vertx.core.http.HttpHeaders.CONNECTION);
+    interimHeaders.remove(io.vertx.core.http.HttpHeaders.KEEP_ALIVE);
+    interimHeaders.remove(io.vertx.core.http.HttpHeaders.PROXY_CONNECTION);
+    interimHeaders.remove(io.vertx.core.http.HttpHeaders.TRANSFER_ENCODING);
+    interimHeaders.remove(io.vertx.core.http.HttpHeaders.UPGRADE);
+    interimHeaders.remove(io.vertx.core.http.HttpHeaders.TE);
+    interimHeaders.remove(io.vertx.core.http.HttpHeaders.CONTENT_LENGTH);
     return stream.writeHead(new HttpResponseHead(statusCode, HttpResponseStatus.valueOf(statusCode).reasonPhrase(), interimHeaders));
   }
 

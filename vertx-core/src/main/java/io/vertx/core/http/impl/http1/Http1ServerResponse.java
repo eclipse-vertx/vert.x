@@ -304,8 +304,8 @@ public class Http1ServerResponse implements HttpServerResponseInternal, ContentE
 
   @Override
   public Future<Void> writeInterimResponse(int statusCode, MultiMap headers) {
-    if (statusCode != 100 && statusCode != 103) {
-      throw new IllegalArgumentException("Not a supported interim response status code: " + statusCode);
+    if (!io.vertx.core.http.impl.HttpResponseHead.isInterim(statusCode)) {
+      throw new IllegalArgumentException("Not an interim response status code: " + statusCode);
     }
     checkHeadWritten();
     return writeInterimResponse(HttpResponseStatus.valueOf(statusCode), headers);

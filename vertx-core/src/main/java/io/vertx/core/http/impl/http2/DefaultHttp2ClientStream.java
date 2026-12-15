@@ -235,7 +235,7 @@ class DefaultHttp2ClientStream extends DefaultHttp2Stream<DefaultHttp2ClientStre
   public void onHeaders(HttpHeaders headers) {
     HttpResponseHeaders responseHeaders = (HttpResponseHeaders)headers;
     int status = responseHeaders.status();
-    if (status == 100 || status == 103) {
+    if (HttpResponseHead.isInterim(status)) {
       MultiMap headersMultiMap = Http1xHeaders.httpHeaders();
       headers.remove(io.vertx.core.http.HttpHeaders.PSEUDO_STATUS);
       for (Map.Entry<String, String> header : headers) {

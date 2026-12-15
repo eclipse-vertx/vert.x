@@ -1000,7 +1000,7 @@ public class Http1ClientConnection extends Http1Connection implements io.vertx.c
 
   private void handleResponseBegin(Stream stream, HttpVersion version, io.vertx.core.http.impl.HttpResponseHead response) {
     // How can we handle future undefined 1xx informational response codes?
-    if (response.statusCode == HttpResponseStatus.CONTINUE.code() || response.statusCode == HttpResponseStatus.EARLY_HINTS.code()) {
+    if (response.isInterim()) {
       stream.onHead(response);
     } else {
       io.vertx.core.http.impl.HttpRequestHead request;

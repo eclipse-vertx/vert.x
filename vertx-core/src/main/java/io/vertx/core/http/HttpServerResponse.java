@@ -252,16 +252,15 @@ public interface HttpServerResponse extends WriteStream<Buffer> {
   Future<Void> write(String chunk);
 
   /**
-   * Write an interim response, sent before the final response.
-   * <p>
-   * The supported interim responses are {@code 100} (Continue) and {@code 103} (Early Hints).
+   * Write an interim response, that is a response with a {@code 1xx} status code other than {@code 101}, sent
+   * before the final response.
    * <p>
    * Any number of interim responses can be written until the head of the response is written.
    *
    * @param statusCode the status code of the interim response
    * @param headers the headers of the interim response
    * @return a future completed when the interim response is written
-   * @throws IllegalArgumentException when the status code is not the status code of a supported interim response
+   * @throws IllegalArgumentException when the status code is not the status code of an interim response
    * @throws IllegalStateException when the head of the response has already been written
    */
   Future<Void> writeInterimResponse(int statusCode, MultiMap headers);

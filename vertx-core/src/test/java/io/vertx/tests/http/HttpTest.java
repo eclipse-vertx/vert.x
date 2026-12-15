@@ -2317,31 +2317,47 @@ public abstract class HttpTest extends SimpleHttpTest2 {
 
   @Test
   public void testInterimResponses() throws Exception {
+    Set<HttpConnection> connections = ConcurrentHashMap.newKeySet();
     server.requestHandler(req -> {
+      connections.add(req.connection());
       HttpServerResponse resp = req.response();
       resp.writeInterimResponse(100);
+      resp.writeInterimResponse(102);
       resp.writeInterimResponse(103, HttpHeaders.headers().set("wibble", "wibble-103-value-1"));
+      resp.writeInterimResponse(104, HttpHeaders.headers().set("wibble", "wibble-104-value"));
       resp.writeInterimResponse(103, HttpHeaders.headers().set("wibble", "wibble-103-value-2"));
-      resp.putHeader("wibble", "wibble-200-value").end("response-body");
+      resp.writeInterimResponse(199, HttpHeaders.headers().set("wibble", "wibble-199-value"));
+      resp.putHeader("wibble", "wibble-200-value").end("response-body-" + req.path());
     });
     startServer(testAddress);
-    List<String> interimResponses = Collections.synchronizedList(new ArrayList<>());
-    Buffer body = client
-      .request(requestOptions)
-      .compose(req -> req
-        .interimResponseHandler(interim -> {
-          assertEquals(req.version(), interim.version());
-          interimResponses.add(interim.statusCode() + ":" + interim.getHeader("wibble"));
-        })
-        .send()
-        .expecting(HttpResponseExpectation.SC_OK)
-        .compose(resp -> {
-          assertEquals("wibble-200-value", resp.headers().get("wibble"));
-          return resp.body();
-        }))
-      .await();
-    assertEquals(Buffer.buffer("response-body"), body);
-    assertEquals(List.of("100:null", "103:wibble-103-value-1", "103:wibble-103-value-2"), interimResponses);
+    client.close().await();
+    client = config.forClient().create(vertx, new PoolOptions().setHttp1MaxSize(1).setHttp2MaxSize(1).setHttp3MaxSize(1));
+    for (int i = 0;i < 3;i++) {
+      List<String> interimResponses = Collections.synchronizedList(new ArrayList<>());
+      Buffer body = client
+        .request(new RequestOptions(requestOptions).setURI("/" + i))
+        .compose(req -> req
+          .interimResponseHandler(interim -> {
+            assertEquals(req.version(), interim.version());
+            interimResponses.add(interim.statusCode() + ":" + interim.getHeader("wibble"));
+          })
+          .send()
+          .expecting(HttpResponseExpectation.SC_OK)
+          .compose(resp -> {
+            assertEquals("wibble-200-value", resp.headers().get("wibble"));
+            return resp.body();
+          }))
+        .await();
+      assertEquals(Buffer.buffer("response-body-/" + i), body);
+      assertEquals(List.of(
+        "100:null",
+        "102:null",
+        "103:wibble-103-value-1",
+        "104:wibble-104-value",
+        "103:wibble-103-value-2",
+        "199:wibble-199-value"), interimResponses);
+    }
+    assertEquals(1, connections.size());
   }
 
   @Test
@@ -2392,10 +2408,35 @@ public abstract class HttpTest extends SimpleHttpTest2 {
   }
 
   @Test
+  public void testInterimResponsesIgnoredByDefault() throws Exception {
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp.writeInterimResponse(102);
+      resp.writeInterimResponse(103, HttpHeaders.headers().set("wibble", "wibble-103-value"));
+      resp.writeInterimResponse(104, HttpHeaders.headers().set("wibble", "wibble-104-value"));
+      resp.end("response-body");
+    });
+    startServer(testAddress);
+    for (int i = 0; i < 3; i++) {
+      List<String> earlyHints = Collections.synchronizedList(new ArrayList<>());
+      Buffer body = client
+        .request(requestOptions)
+        .compose(req -> req
+          .earlyHintsHandler(headers -> earlyHints.add(headers.get("wibble")))
+          .send()
+          .expecting(HttpResponseExpectation.SC_OK)
+          .compose(HttpClientResponse::body))
+        .await();
+      assertEquals(Buffer.buffer("response-body"), body);
+      assertEquals(List.of("wibble-103-value"), earlyHints);
+    }
+  }
+
+  @Test
   public void testWriteInterimResponseInvalidStatusCode() throws Exception {
     server.requestHandler(req -> {
       HttpServerResponse resp = req.response();
-      for (int statusCode : new int[]{99, 101, 102, 104, 200, 204}) {
+      for (int statusCode : new int[]{99, 101, 200, 204}) {
         try {
           resp.writeInterimResponse(statusCode);
           fail("Expected a failure for " + statusCode);
