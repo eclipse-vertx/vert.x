@@ -2286,6 +2286,36 @@ public abstract class HttpTest extends SimpleHttpTest2 {
   }
 
   @Test
+  public void test103EarlyHintsMultiple() throws Exception {
+
+    server.requestHandler(req -> {
+      HttpServerResponse resp = req.response();
+      resp
+        .writeEarlyHints(Http1xHeaders.httpHeaders().add("wibble", "wibble-103-value-1"))
+        .compose(v -> resp.writeEarlyHints(Http1xHeaders.httpHeaders().add("wibble", "wibble-103-value-2")))
+        .compose(v -> resp.writeEarlyHints(Http1xHeaders.httpHeaders().add("wibble", "wibble-103-value-3")))
+        .compose(v -> resp.putHeader("wibble", "wibble-200-value").end("response-body"));
+    });
+
+    List<String> earlyHints = Collections.synchronizedList(new ArrayList<>());
+
+    startServer(testAddress);
+    Buffer body = client
+      .request(requestOptions)
+      .compose(req -> req
+        .earlyHintsHandler(earlyHintsHeaders -> earlyHints.add(earlyHintsHeaders.get("wibble")))
+        .send()
+        .expecting(HttpResponseExpectation.SC_OK)
+        .compose(resp -> {
+          assertEquals("wibble-200-value", resp.headers().get("wibble"));
+          return resp.body();
+        }))
+      .await();
+    assertEquals(Buffer.buffer("response-body"), body);
+    assertEquals(List.of("wibble-103-value-1", "wibble-103-value-2", "wibble-103-value-3"), earlyHints);
+  }
+
+  @Test
   public void testClientDrainHandler(Checkpoint checkpoint) throws Exception {
     pausingServer(resumeFuture -> {
       client
