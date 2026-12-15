@@ -6040,4 +6040,13 @@ public class Http1xTest extends HttpTest {
     tracking.future().await();
     return request;
   }
+
+  @Override
+  protected Future<Void> writeInterimResponse(HttpServerRequest request, int statusCode) {
+    Promise<Void> promise = Promise.promise();
+    ((Http1ServerConnection) request.connection()).writeToChannel(new DefaultFullHttpResponse(
+      io.netty.handler.codec.http.HttpVersion.HTTP_1_1,
+      HttpResponseStatus.valueOf(statusCode)), promise);
+    return promise.future();
+  }
 }
