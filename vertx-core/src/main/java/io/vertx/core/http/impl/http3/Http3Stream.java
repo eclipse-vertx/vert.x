@@ -296,6 +296,13 @@ public abstract class Http3Stream<S extends Http3Stream<S, C>, C extends Http3Co
     return writeHeaders((HttpHeaders) trailers, true);
   }
 
+  final WriteResult writeInterimHeaders(HttpHeaders headers) {
+    if (headersSent) {
+      return new FailedWrite(context, "Headers already sent");
+    }
+    return stream.writeMessage(new DefaultHttp3HeadersFrame((Http3Headers) headers.unwrap()));
+  }
+
   private WriteResult writeHeaders(HttpHeaders headers, boolean end) {
     if (trailersSent) {
       return new FailedWrite(context, "Stream already ended");

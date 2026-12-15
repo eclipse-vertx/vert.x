@@ -27,6 +27,14 @@ public class HttpResponseHead {
     this.headers = headers;
   }
 
+  /**
+   * @return whether this is the head of an interim response (1xx, except 101 which switches protocols): such a head
+   *         carries no content and is followed by another head, eventually the head of the final response
+   */
+  public boolean isInterim() {
+    return statusCode >= 100 && statusCode < 200 && statusCode != 101;
+  }
+
   public int statusCode() {
     return statusCode;
   }

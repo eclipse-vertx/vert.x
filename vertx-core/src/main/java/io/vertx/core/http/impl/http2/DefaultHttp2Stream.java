@@ -328,6 +328,24 @@ abstract class DefaultHttp2Stream<S extends DefaultHttp2Stream<S>> implements Ht
     return writeHeaders((HttpHeaders) headers, true, true);
   }
 
+  WriteResult writeInterimHeaders(HttpHeaders headers) {
+    return write(new WritePromise(context) {
+      @Override
+      public void write() {
+        if (reset != -1L) {
+          fail("Stream reset");
+        } else if (failure != null) {
+          fail(failure);
+        } else if (headersSent) {
+          fail("Headers already sent");
+        } else {
+          headers.prepare();
+          connection.writeHeaders(id, headers.unwrap(), priority, false, true, this);
+        }
+      }
+    });
+  }
+
   WriteResult writeHeaders(HttpHeaders headers, boolean end, boolean checkFlush) {
     if (first_) {
       first_ = false;

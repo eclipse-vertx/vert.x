@@ -11,6 +11,7 @@
 package io.vertx.core.http.impl.http3;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.http3.*;
 import io.netty.handler.stream.ChunkedInput;
 import io.vertx.core.Future;
@@ -30,6 +31,7 @@ import io.vertx.core.http.impl.headers.HttpResponseHeaders;
 import io.vertx.core.http.impl.observability.ServerStreamObserver;
 import io.vertx.core.internal.ContextInternal;
 import io.vertx.core.internal.net.QuicStreamInternal;
+import io.vertx.core.internal.streams.WriteResult;
 import io.vertx.core.net.HostAndPort;
 
 /**
@@ -110,6 +112,18 @@ public class Http3ServerStream extends Http3Stream<Http3ServerStream, Http3Serve
     headers.prepare();
     this.head = headers;
     return this;
+  }
+
+  @Override
+  public WriteResult writeHead(HttpResponseHead head) {
+    if (head.isInterim()) {
+      HttpResponseHeaders headers = (HttpResponseHeaders) head.headers;
+      headers.status(head.statusCode);
+      headers.prepare();
+      return writeInterimHeaders(headers);
+    } else {
+      return head(head).write(Unpooled.EMPTY_BUFFER);
+    }
   }
 
   @Override

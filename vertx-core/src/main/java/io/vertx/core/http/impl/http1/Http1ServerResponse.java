@@ -304,11 +304,16 @@ public class Http1ServerResponse implements HttpServerResponseInternal, ContentE
 
   @Override
   public Future<Void> writeContinue() {
-    return conn.write100Continue();
+    return writeInterimResponse(HttpResponseStatus.CONTINUE, Http1xHeaders.httpHeaders());
   }
 
   @Override
   public Future<Void> writeEarlyHints(MultiMap headers) {
+    checkHeadWritten();
+    return writeInterimResponse(HttpResponseStatus.EARLY_HINTS, headers);
+  }
+
+  WriteResult writeInterimResponse(HttpResponseStatus status, MultiMap headers) {
     Http1xHeaders headersMultiMap;
     if (headers instanceof Http1xHeaders) {
       headersMultiMap = (Http1xHeaders) headers;
@@ -316,8 +321,7 @@ public class Http1ServerResponse implements HttpServerResponseInternal, ContentE
       headersMultiMap = Http1xHeaders.httpHeaders();
       headersMultiMap.addAll(headers);
     }
-    checkHeadWritten();
-    return conn.write103EarlyHints(headersMultiMap);
+    return conn.writeInterimResponse(status, headersMultiMap);
   }
 
   @Override

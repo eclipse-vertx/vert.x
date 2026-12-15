@@ -11,7 +11,9 @@
 package io.vertx.core.http.impl.http1;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.http.HttpRequest;
+import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.stream.ChunkedInput;
 import io.netty.util.ReferenceCountUtil;
 import io.vertx.core.*;
@@ -105,6 +107,19 @@ public class Http1ServerStream extends Http1ServerRequest implements HttpServerS
     }
     this.head = head;
     return this;
+  }
+
+  @Override
+  public WriteResult writeHead(HttpResponseHead head) {
+    if (head.isInterim()) {
+      if (headersSent) {
+        return new FailedWrite(context, "Headers already sent");
+      }
+      HttpResponseStatus status = head.statusMessage != null ? new HttpResponseStatus(head.statusCode, head.statusMessage) : HttpResponseStatus.valueOf(head.statusCode);
+      return response().writeInterimResponse(status, head.headers);
+    } else {
+      return head(head).write(Unpooled.EMPTY_BUFFER);
+    }
   }
 
   private boolean sendHead() {
