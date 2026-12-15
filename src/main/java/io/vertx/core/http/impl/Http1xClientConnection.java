@@ -881,11 +881,12 @@ public class Http1xClientConnection extends Http1xConnectionBase<WebSocketImpl> 
   }
 
   private void handleResponseBegin(Stream stream, HttpResponseHead response) {
-    // How can we handle future undefined 1xx informational response codes?
     if (response.statusCode == HttpResponseStatus.CONTINUE.code()) {
       stream.context.execute(null, v -> stream.handleContinue());
     } else if (response.statusCode == HttpResponseStatus.EARLY_HINTS.code()) {
       stream.context.execute(null, v -> stream.handleEarlyHints(response.headers));
+    } else if (HttpUtils.isInterimResponse(response.statusCode)) {
+      // Ignored
     } else {
       HttpRequestHead request;
       synchronized (this) {
