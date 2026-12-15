@@ -29,6 +29,7 @@ import io.vertx.core.http.HttpClientConnection;
 import io.vertx.core.http.HttpResponseHead;
 import io.vertx.core.http.impl.*;
 import io.vertx.core.http.impl.headers.Http1xHeaders;
+import io.vertx.core.http.impl.headers.HttpResponseHeaders;
 import io.vertx.core.http.impl.tcp.TcpHttpServer;
 import io.vertx.core.internal.ContextInternal;
 import io.vertx.core.internal.VertxInternal;
@@ -2236,6 +2237,43 @@ public abstract class HttpTest extends SimpleHttpTest2 {
       fail();
     } catch (Exception expected) {
     }
+  }
+
+  @Test
+  public void testInterimResponsesAreIgnored() throws Exception {
+    Set<HttpConnection> connections = ConcurrentHashMap.newKeySet();
+    server.requestHandler(req -> {
+      connections.add(req.connection());
+      writeInterimResponse(req, 102)
+        .compose(v -> writeInterimResponse(req, 104))
+        .compose(v -> writeInterimResponse(req, 199))
+        .onComplete(TestUtils.onSuccess(v -> req.response().end("response-body-" + req.path())));
+    });
+    startServer(testAddress);
+    client.close().await();
+    client = config.forClient().create(vertx, new PoolOptions().setHttp1MaxSize(1).setHttp2MaxSize(1).setHttp3MaxSize(1));
+    for (int i = 0;i < 3;i++) {
+      Buffer body = client
+        .request(new RequestOptions(requestOptions).setURI("/" + i))
+        .compose(req -> req
+          .send()
+          .compose(resp -> {
+            assertEquals(200, resp.statusCode());
+            return resp.body();
+          }))
+        .await(20, TimeUnit.SECONDS);
+      assertEquals("response-body-/" + i, body.toString());
+    }
+    assertEquals(1, connections.size());
+  }
+
+  protected Future<Void> writeInterimResponse(HttpServerRequest request, int statusCode) {
+    HttpServerConnection connection = (HttpServerConnection) request.connection();
+    io.vertx.core.http.impl.HttpResponseHead head = new io.vertx.core.http.impl.HttpResponseHead(
+      statusCode,
+      HttpResponseStatus.valueOf(statusCode).reasonPhrase(),
+      new HttpResponseHeaders(connection.newHeaders()));
+    return ((HttpServerRequestImpl) request).stream().writeHead(head, null, false);
   }
 
   @Test

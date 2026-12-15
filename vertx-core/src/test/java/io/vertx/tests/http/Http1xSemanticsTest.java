@@ -42,6 +42,11 @@ public class Http1xSemanticsTest extends HttpSemanticsTest {
   }
 
   @Override
+  protected int informationalStatusCode() {
+    return 102;
+  }
+
+  @Override
   protected void assertRequestConnectionHeadersSanitized(MultiMap reqHeaders) {
     assertEquals(HttpHeaders.CLOSE.toString(), reqHeaders.get(HttpHeaders.CONNECTION));
     assertEquals("timeout=5", reqHeaders.get(HttpHeaders.KEEP_ALIVE));

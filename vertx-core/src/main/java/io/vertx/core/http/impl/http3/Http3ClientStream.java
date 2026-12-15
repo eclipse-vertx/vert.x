@@ -78,6 +78,9 @@ public class Http3ClientStream extends Http3Stream<Http3ClientStream, Http3Clien
         return false;
       }
       default: {
+        if (HttpUtils.isInterimResponse(status)) {
+          return false;
+        }
         HttpResponseHead head = new HttpResponseHead(
           status,
           HttpResponseStatus.valueOf(status).reasonPhrase(),

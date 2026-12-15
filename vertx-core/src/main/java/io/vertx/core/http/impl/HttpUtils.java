@@ -211,6 +211,14 @@ public final class HttpUtils {
   }
 
   /**
+   * @return whether {@code statusCode} is the status code of an interim response: any {@code 1xx} status code
+   *         but {@code 101 (Switching Protocols)}
+   */
+  public static boolean isInterimResponse(int statusCode) {
+    return statusCode >= 100 && statusCode < 200 && statusCode != 101;
+  }
+
+  /**
    * Validate that the request {@code uri} can be safely encoded in an HTTP message.
    *
    * @param uri the URI to validate

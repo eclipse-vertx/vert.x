@@ -149,7 +149,7 @@ public abstract class HttpSemanticsTest extends SimpleHttpTest2 {
   // https://www.rfc-editor.org/rfc/rfc9110#section-8.6
   @Test
   public void test1xxRemovesContentLengthHeader() throws Exception {
-    MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.GET, 102, HttpHeaders.set("content-length", "34"));
+    MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.GET, informationalStatusCode(), HttpHeaders.set("content-length", "34"));
     assertNull(respHeaders.get("content-length"));
     assertNull(respHeaders.get("transfer-encoding"));
   }
@@ -157,9 +157,17 @@ public abstract class HttpSemanticsTest extends SimpleHttpTest2 {
   // https://www.rfc-editor.org/rfc/rfc9112#section-6.1
   @Test
   public void test1xxRemovesTransferEncodingHeader() throws Exception {
-    MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.GET, 102, HttpHeaders.set("transfer-encoding", "chunked"));
+    MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.GET, informationalStatusCode(), HttpHeaders.set("transfer-encoding", "chunked"));
     assertNull(respHeaders.get("content-length"));
     assertNull(respHeaders.get("transfer-encoding"));
+  }
+
+  /**
+   * @return the status code of the informational response sent by the server as the response, the HTTP client
+   *         ignores the interim responses and only receives {@code 101} as a response
+   */
+  protected int informationalStatusCode() {
+    return 101;
   }
 
   protected MultiMap checkEmptyHttpResponse(HttpMethod method, int sc, MultiMap reqHeaders) throws Exception {

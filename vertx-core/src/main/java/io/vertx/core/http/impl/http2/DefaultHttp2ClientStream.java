@@ -245,6 +245,8 @@ class DefaultHttp2ClientStream extends DefaultHttp2Stream<DefaultHttp2ClientStre
       }
       onEarlyHints(headersMultiMap);
       return;
+    } else if (HttpUtils.isInterimResponse(status)) {
+      return;
     }
     super.onHeaders(headers);
   }
