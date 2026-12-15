@@ -15,7 +15,9 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.EventLoop;
 import io.netty.handler.codec.TooLongFrameException;
+import io.netty.handler.codec.http.DefaultFullHttpResponse;
 import io.netty.handler.codec.http.HttpHeaderNames;
+import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.TooLongHttpHeaderException;
 import io.vertx.core.Future;
 import io.vertx.core.*;
@@ -28,6 +30,7 @@ import io.vertx.core.impl.VertxInternal;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.core.net.*;
+import io.vertx.core.net.impl.ConnectionBase;
 import io.vertx.core.parsetools.RecordParser;
 import io.vertx.core.streams.WriteStream;
 import io.vertx.test.core.CheckingSender;
@@ -4025,6 +4028,11 @@ public class Http1xTest extends HttpTest {
     await();
   }
 
+  @Override
+  protected int informationalStatusCode() {
+    return 102;
+  }
+
   // Use a raw socket to check the body response is effectively empty (it could be an empty chunk)
   protected MultiMap checkEmptyHttpResponse(HttpMethod method, int sc, MultiMap reqHeaders) throws Exception {
     server.requestHandler(req -> {
@@ -5794,5 +5802,23 @@ public class Http1xTest extends HttpTest {
     client.request(requestOptions);
 
     await();
+  }
+
+  @Override
+  protected Future<Void> writeInterimResponse(HttpServerRequest request, int statusCode) {
+    Promise<Void> promise = Promise.promise();
+    ((ConnectionBase) request.connection())
+      .channel()
+      .writeAndFlush(new DefaultFullHttpResponse(
+        io.netty.handler.codec.http.HttpVersion.HTTP_1_1,
+        HttpResponseStatus.valueOf(statusCode)))
+      .addListener(future -> {
+        if (future.isSuccess()) {
+          promise.complete();
+        } else {
+          promise.fail(future.cause());
+        }
+      });
+    return promise.future();
   }
 }

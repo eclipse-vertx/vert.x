@@ -12,10 +12,13 @@
 package io.vertx.core.http;
 
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.socket.DuplexChannel;
 import io.netty.handler.codec.TooLongFrameException;
+import io.netty.handler.codec.http2.DefaultHttp2Headers;
 import io.netty.handler.codec.http2.Http2CodecUtil;
+import io.netty.handler.codec.http2.Http2ConnectionHandler;
 import io.vertx.core.*;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.net.JdkSSLEngineOptions;
@@ -1264,5 +1267,25 @@ public class Http2Test extends HttpTest {
       }
     });
     await();
+  }
+
+  @Override
+  protected Future<Void> writeInterimResponse(HttpServerRequest request, int statusCode) {
+    Promise<Void> promise = Promise.promise();
+    Channel channel = ((ConnectionBase) request.connection()).channel();
+    Http2ConnectionHandler handler = channel.pipeline().get(Http2ConnectionHandler.class);
+    ChannelHandlerContext ctx = channel.pipeline().context(handler);
+    handler
+      .encoder()
+      .writeHeaders(ctx, request.streamId(), new DefaultHttp2Headers().status("" + statusCode), 0, false, ctx.newPromise())
+      .addListener(future -> {
+        if (future.isSuccess()) {
+          promise.complete();
+        } else {
+          promise.fail(future.cause());
+        }
+      });
+    ctx.flush();
+    return promise.future();
   }
 }

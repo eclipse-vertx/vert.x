@@ -2442,6 +2442,50 @@ public abstract class HttpTest extends HttpTestBase {
   }
 
   @Test
+  public void testInterimResponsesAreIgnored() throws Exception {
+    Set<HttpConnection> connections = ConcurrentHashMap.newKeySet();
+    server.requestHandler(req -> {
+      connections.add(req.connection());
+      writeInterimResponse(req, 102)
+        .compose(v -> writeInterimResponse(req, 104))
+        .compose(v -> writeInterimResponse(req, 199))
+        .onComplete(onSuccess(v -> req.response().end("response-body-" + req.path())));
+    });
+    startServer(testAddress);
+    client.close();
+    client = vertx.createHttpClient(createBaseClientOptions().setMaxPoolSize(1).setHttp2MaxPoolSize(1));
+    int numRequests = 3;
+    sendRequests(0, numRequests, connections);
+    await();
+  }
+
+  private void sendRequests(int index, int numRequests, Set<HttpConnection> connections) {
+    if (index == numRequests) {
+      assertEquals(1, connections.size());
+      testComplete();
+    } else {
+      client
+        .request(new RequestOptions(requestOptions).setURI("/" + index))
+        .compose(req -> req
+          .send()
+          .compose(resp -> {
+            assertEquals(200, resp.statusCode());
+            return resp.body();
+          }))
+        .onComplete(onSuccess(body -> {
+          assertEquals("response-body-/" + index, body.toString());
+          sendRequests(index + 1, numRequests, connections);
+        }));
+    }
+  }
+
+  /**
+   * Write an interim response with the given {@code statusCode}, the HTTP server response only writes the
+   * interim responses it supports.
+   */
+  protected abstract Future<Void> writeInterimResponse(HttpServerRequest request, int statusCode);
+
+  @Test
   public void test103EarlyHints() throws Exception {
 
     server.requestHandler(req -> {
@@ -2728,16 +2772,24 @@ public abstract class HttpTest extends HttpTestBase {
 
   @Test
   public void test1xxRemovesContentLengthHeader() throws Exception {
-    MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.GET, 102, HttpHeaders.set("content-length", "34"));
+    MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.GET, informationalStatusCode(), HttpHeaders.set("content-length", "34"));
     assertNull(respHeaders.get("content-length"));
     assertNull(respHeaders.get("transfer-encoding"));
   }
 
   @Test
   public void test1xxRemovesTransferEncodingHeader() throws Exception {
-    MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.GET, 102, HttpHeaders.set("transfer-encoding", "chunked"));
+    MultiMap respHeaders = checkEmptyHttpResponse(HttpMethod.GET, informationalStatusCode(), HttpHeaders.set("transfer-encoding", "chunked"));
     assertNull(respHeaders.get("content-length"));
     assertNull(respHeaders.get("transfer-encoding"));
+  }
+
+  /**
+   * @return the status code of the informational response sent by the server as the response, the HTTP client
+   *         ignores the interim responses and only receives {@code 101} as a response
+   */
+  protected int informationalStatusCode() {
+    return 101;
   }
 
   protected MultiMap checkEmptyHttpResponse(HttpMethod method, int sc, MultiMap reqHeaders) throws Exception {

@@ -359,6 +359,8 @@ class Http2ClientConnection extends Http2ConnectionBase implements HttpClientCon
           }
           onEarlyHints(headersMultiMap);
           return;
+        } else if (HttpUtils.isInterimResponse(status)) {
+          return;
         }
         response = new HttpResponseHead(
           HttpVersion.HTTP_2,

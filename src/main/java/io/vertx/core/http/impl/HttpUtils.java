@@ -206,6 +206,14 @@ public final class HttpUtils {
   private HttpUtils() {
   }
 
+  /**
+   * @return whether {@code statusCode} is the status code of an interim response: any {@code 1xx} status code
+   *         but {@code 101 (Switching Protocols)}
+   */
+  public static boolean isInterimResponse(int statusCode) {
+    return statusCode >= 100 && statusCode < 200 && statusCode != 101;
+  }
+
   private static int indexOfSlash(CharSequence str, int start) {
     for (int i = start; i < str.length(); i++) {
       if (str.charAt(i) == '/') {
