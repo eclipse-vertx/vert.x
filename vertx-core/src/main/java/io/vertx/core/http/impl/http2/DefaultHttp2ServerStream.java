@@ -11,6 +11,7 @@
 package io.vertx.core.http.impl.http2;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.EventLoop;
 import io.netty.handler.codec.http2.DefaultHttp2Headers;
 import io.vertx.core.Future;
@@ -171,6 +172,17 @@ class DefaultHttp2ServerStream extends DefaultHttp2Stream<DefaultHttp2ServerStre
     headers.status(head.statusCode);
     this.head = headers;
     return this;
+  }
+
+  @Override
+  public WriteResult writeHead(HttpResponseHead head) {
+    if (head.isInterim()) {
+      HttpResponseHeaders headers = (HttpResponseHeaders)head.headers();
+      headers.status(head.statusCode);
+      return writeInterimHeaders(headers);
+    } else {
+      return head(head).write(Unpooled.EMPTY_BUFFER);
+    }
   }
 
   @Override

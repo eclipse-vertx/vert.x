@@ -33,6 +33,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import io.vertx.core.spi.observability.HttpResponse;
 
 /**
  * @author <a href="mailto:julien@julienviet.com">Julien Viet</a>
@@ -315,6 +316,32 @@ public abstract class HttpMetricsTestBase extends SimpleHttpTest {
     startServer(testAddress);
     client.request(new RequestOptions(requestOptions).setURI(TestUtils.randomAlphaString(16))).onComplete(TestUtils.onSuccess(HttpClientRequest::send));
     await();
+  }
+
+  @Test
+  public void testInterimResponseIsNotResponseBegin() throws Exception {
+    AtomicReference<HttpServerMetric> metricRef = new AtomicReference<>();
+    AtomicReference<HttpResponse> responseAfterInterim = new AtomicReference<>();
+    server.requestHandler(req -> {
+      FakeHttpServerMetrics metrics = FakeMetricsBase.httpMetricsOf(server);
+      HttpServerMetric metric = metrics.getRequestMetric(req);
+      metricRef.set(metric);
+      HttpServerResponse resp = req.response();
+      resp
+        .writeEarlyHints(HttpHeaders.headers().set("wibble", "wibble-103-value"))
+        .onComplete(ar -> {
+          responseAfterInterim.set(metric.response.get());
+          resp.end();
+        });
+    });
+    startServer(testAddress);
+    client.request(requestOptions)
+      .compose(req -> req.send().compose(HttpClientResponse::end))
+      .await();
+    Assert.assertNull(responseAfterInterim.get());
+    HttpResponse response = metricRef.get().response.get();
+    Assert.assertNotNull(response);
+    Assert.assertEquals(200, response.statusCode());
   }
 
   @Test

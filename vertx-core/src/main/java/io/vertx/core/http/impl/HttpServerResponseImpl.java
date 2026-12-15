@@ -266,8 +266,12 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
 
   @Override
   public Future<Void> writeContinue() {
+    return writeInterimResponse(HttpResponseStatus.CONTINUE, conn.newHeaders());
+  }
+
+  private Future<Void> writeInterimResponse(HttpResponseStatus status, MultiMap headers) {
     checkHeadWritten();
-    return stream.writeHead(new HttpResponseHead(HttpResponseStatus.CONTINUE.code(), HttpResponseStatus.CONTINUE.reasonPhrase(), conn.newHeaders()));
+    return stream.writeHead(new HttpResponseHead(status.code(), status.reasonPhrase(), headers));
   }
 
   @Override
@@ -287,8 +291,7 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
     for (Entry<String, String> header : headers) {
       http2Headers.add(header.getKey(), header.getValue());
     }
-    checkHeadWritten();
-    return stream.writeHead(new HttpResponseHead(HttpResponseStatus.EARLY_HINTS.code(), HttpResponseStatus.EARLY_HINTS.reasonPhrase(), http2Headers));
+    return writeInterimResponse(HttpResponseStatus.EARLY_HINTS, http2Headers);
   }
 
   @Override
@@ -393,7 +396,7 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
     if (prepareHeaders()) {
       HttpResponseHead head = new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap);
       if (pendingAltSvc != null) {
-        stream.writeHead(head);
+        stream.head(head).write(BufferInternal.buffer(Unpooled.EMPTY_BUFFER));
         writePendingAltSvc();
       } else {
         stream.head(head);
@@ -436,7 +439,9 @@ public class HttpServerResponseImpl implements HttpServerResponseInternal, Conte
     if (!prepareHeaders()) {
       return null;
     }
-    Future<Void> fut = stream.writeHead(new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap));
+    Future<Void> fut = stream
+      .head(new HttpResponseHead(status.code(), status.reasonPhrase(), headersMap))
+      .write(BufferInternal.buffer(Unpooled.EMPTY_BUFFER));
     writePendingAltSvc();
     return fut;
   }

@@ -521,21 +521,10 @@ public class Http1ServerConnection extends Http1Connection implements HttpServer
     }
   }
 
-  Future<Void> write100Continue() {
-    return write(new VertxFullHttpResponse(
-      false,
-      HTTP_1_1,
-      CONTINUE,
-      Unpooled.buffer(0),
-      DefaultHttpHeadersFactory.headersFactory().newHeaders(),
-      DefaultHttpHeadersFactory.trailersFactory().newHeaders(),
-      false));
-  }
-
-  Future<Void> write103EarlyHints(HttpHeaders headers) {
+  WriteResult writeInterimResponse(HttpResponseStatus status, HttpHeaders headers) {
     return write(new VertxFullHttpResponse(false,
       HTTP_1_1,
-      HttpResponseStatus.EARLY_HINTS,
+      status,
       Unpooled.buffer(0),
       headers,
       EmptyHttpHeaders.INSTANCE,

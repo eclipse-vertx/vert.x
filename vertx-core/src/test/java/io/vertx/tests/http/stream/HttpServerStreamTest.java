@@ -603,6 +603,92 @@ public abstract class HttpServerStreamTest extends SimpleHttpTest2 {
   }
 
   @Test
+  public void testWriteInterimResponses() throws Exception {
+    handler = stream -> {
+      stream.trailersHandler(trailers -> {
+        stream.writeHead(new HttpResponseHead(100, null, stream.connection().newHeaders()));
+        stream.writeHead(new HttpResponseHead(103, null, stream.connection().newHeaders().set("wibble", "wibble-103-value-1")));
+        stream.writeHead(new HttpResponseHead(103, null, stream.connection().newHeaders().set("wibble", "wibble-103-value-2")));
+        stream
+          .head(new HttpResponseHead(200, null, stream.connection().newHeaders().set("wibble", "wibble-200-value")))
+          .end(Buffer.buffer("Hello"));
+      });
+    };
+    startServer(testAddress);
+    List<String> interimResponses = Collections.synchronizedList(new ArrayList<>());
+    Buffer body = client
+      .request(requestOptions)
+      .compose(request -> request
+        .continueHandler(v -> interimResponses.add("100"))
+        .earlyHintsHandler(headers -> interimResponses.add("103:" + headers.get("wibble")))
+        .send()
+        .compose(response -> {
+          assertEquals(200, response.statusCode());
+          assertEquals("wibble-200-value", response.getHeader("wibble"));
+          return response.body();
+        }))
+      .await();
+    assertEquals("Hello", body.toString());
+    assertEquals(List.of("100", "103:wibble-103-value-1", "103:wibble-103-value-2"), interimResponses);
+  }
+
+  @Test
+  public void testWriteInterimResponseAfterSettingHead() throws Exception {
+    handler = stream -> {
+      stream.trailersHandler(trailers -> {
+        stream.head(new HttpResponseHead(200, null, stream.connection().newHeaders().set("wibble", "wibble-200-value")));
+        stream.writeHead(new HttpResponseHead(103, null, stream.connection().newHeaders().set("wibble", "wibble-103-value")));
+        stream.end(Buffer.buffer("Hello"));
+      });
+    };
+    startServer(testAddress);
+    List<String> earlyHints = Collections.synchronizedList(new ArrayList<>());
+    Buffer body = client
+      .request(requestOptions)
+      .compose(request -> request
+        .earlyHintsHandler(headers -> earlyHints.add(headers.get("wibble")))
+        .send()
+        .compose(response -> {
+          assertEquals(200, response.statusCode());
+          assertEquals("wibble-200-value", response.getHeader("wibble"));
+          return response.body();
+        }))
+      .await();
+    assertEquals("Hello", body.toString());
+    assertEquals(List.of("wibble-103-value"), earlyHints);
+  }
+
+  @Test
+  public void testWriteInterimResponseAfterHead(Checkpoint checkpoint) throws Exception {
+    handler = stream -> {
+      stream.trailersHandler(trailers -> {
+        stream.writeHead(new HttpResponseHead(200, null, stream.connection().newHeaders()));
+        stream
+          .writeHead(new HttpResponseHead(103, null, stream.connection().newHeaders()))
+          .onComplete(ar -> {
+            if (ar.failed()) {
+              checkpoint.succeed();
+            } else {
+              checkpoint.fail(new AssertionError("Expected a failure"));
+            }
+          });
+        stream.end(Buffer.buffer("Hello"));
+      });
+    };
+    startServer(testAddress);
+    Buffer body = client
+      .request(requestOptions)
+      .compose(request -> request
+        .send()
+        .compose(response -> {
+          assertEquals(200, response.statusCode());
+          return response.body();
+        }))
+      .await();
+    assertEquals("Hello", body.toString());
+  }
+
+  @Test
   public void testWriteHeadTwice(Checkpoint checkpoint) throws Exception {
     handler = stream -> {
       stream.trailersHandler(trailers -> {

@@ -11,7 +11,6 @@
 package io.vertx.core.http.impl;
 
 import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
 import io.netty.handler.stream.ChunkedInput;
 import io.vertx.core.Future;
 import io.vertx.core.Handler;
@@ -20,7 +19,6 @@ import io.vertx.core.Promise;
 import io.vertx.core.http.HttpFrame;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.StreamPriority;
-import io.vertx.core.internal.buffer.BufferInternal;
 import io.vertx.core.internal.streams.WriteResult;
 import io.vertx.core.net.HostAndPort;
 
@@ -34,17 +32,18 @@ public interface HttpServerStream extends HttpStream {
   HttpServerConnection connection();
 
   /**
-   * Set the head of the stream, it is written by the next content operation: alone for an empty write, with the
-   * end of the stream for a bodyless end.
+   * Set the head of the final response, it is written by the next content operation: alone for an empty write, with
+   * the end of the stream for a bodyless end.
    */
   HttpServerStream head(HttpResponseHead head);
 
   /**
-   * Write the head alone, as {@link #head} followed by an empty write.
+   * Write the head immediately and alone.
+   *
+   * <p>The head of an {@link HttpResponseHead#isInterim() interim} response can be written any number of times
+   * before the head of the final response, which is written once and followed by the content.
    */
-  default WriteResult writeHead(HttpResponseHead head) {
-    return head(head).write(BufferInternal.buffer(Unpooled.EMPTY_BUFFER));
-  }
+  WriteResult writeHead(HttpResponseHead head);
 
   Future<HttpServerStream> sendPush(HostAndPort authority, HttpMethod method, MultiMap headers, String path, StreamPriority priority);
 
