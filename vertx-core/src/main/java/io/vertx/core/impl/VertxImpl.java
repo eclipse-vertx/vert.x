@@ -683,9 +683,15 @@ public class VertxImpl implements VertxInternal, MetricsProvider {
     } else {
       task.future = el.schedule(task, delay, timeUnit);
     }
-    // Recover from a race with the context timer cleanup task: it may have missed the timer or removed it before
-    // the future was assigned, in both cases the future is not cancelled
-    if (addCloseHook && context.closeFuture().isClosed()) {
+    // The timer may have been cancelled before the future was assigned, e.g. a periodic timer cancelled
+    // from its first tick when it was scheduled from another thread: cancel() could not cancel the
+    // future then, so cancel it here. The volatile cancelled flag and future form a Dekker pair
+    // (each side writes one, then reads the other), so at least one side cancels the future.
+    if (task.cancelled) {
+      task.future.cancel(false);
+    } else if (addCloseHook && context.closeFuture().isClosed()) {
+      // Recover from a race with the context timer cleanup task: it may have missed the timer or removed it before
+      // the future was assigned, in both cases the future is not cancelled
       timeouts.remove(timerId, task);
       task.future.cancel(false);
     }
@@ -1004,6 +1010,7 @@ public class VertxImpl implements VertxInternal, MetricsProvider {
     private final ContextInternal context;
     private final boolean closeOnUndeploy;
     private volatile java.util.concurrent.Future<?> future;
+    private volatile boolean cancelled;
 
     InternalTimerHandler(long id, Handler<Long> runnable, boolean periodic, ContextInternal context, boolean closeOnUndeploy) {
       this.context = context;
@@ -1034,6 +1041,7 @@ public class VertxImpl implements VertxInternal, MetricsProvider {
 
     private boolean cancel() {
       if (timeouts.remove(id, this)) {
+        cancelled = true;
         java.util.concurrent.Future<?> f = future;
         if (f != null) {
           f.cancel(false);

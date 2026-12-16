@@ -21,8 +21,12 @@ import org.assertj.core.api.Assertions;
 import org.junit.Assert;
 import org.junit.Test;
 
+import io.netty.channel.EventLoop;
+
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
 import java.util.Queue;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -224,6 +228,97 @@ public class TimerTest extends VertxTestBase2 {
         Assert.assertTrue("Iteration " + i, TestUtils.waitUntil(fired::get, 10_000));
       }
     }
+  }
+
+  @Test
+  public void testCancelPeriodicFromFirstTickWhenScheduledOutsideEventLoop() throws Exception {
+    // A periodic timer scheduled from a non event-loop thread can fire (and be cancelled from its
+    // first tick) before scheduleTimeout has assigned the Netty future: the future must still be
+    // cancelled, otherwise the periodic task leaks on the event loop forever.
+    Vertx vertx = Vertx.vertx(new VertxOptions().setEventLoopPoolSize(1));
+    try {
+      EventLoop eventLoop = ((VertxInternal) vertx).createEventLoopContext().nettyEventLoop();
+      // Several scheduling threads widen the race window: the event loop can run the first tick
+      // while a scheduling thread is preempted before it assigns the future
+      int numThreads = 8;
+      int rounds = 2000;
+      AtomicInteger extraFires = new AtomicInteger();
+      AtomicReference<Throwable> failure = new AtomicReference<>();
+      Thread[] threads = new Thread[numThreads];
+      for (int t = 0; t < numThreads; t++) {
+        threads[t] = new Thread(() -> {
+          try {
+            for (int i = 0; i < rounds; i++) {
+              CountDownLatch ticked = new CountDownLatch(1);
+              AtomicBoolean first = new AtomicBoolean(true);
+              vertx.setPeriodic(0, 10, id -> {
+                if (first.compareAndSet(true, false)) {
+                  try {
+                    Assert.assertTrue(vertx.cancelTimer(id));
+                  } finally {
+                    ticked.countDown();
+                  }
+                } else {
+                  extraFires.incrementAndGet();
+                }
+              });
+              Assert.assertTrue(ticked.await(10, TimeUnit.SECONDS));
+            }
+          } catch (Throwable e) {
+            failure.compareAndSet(null, e);
+          }
+        });
+        threads[t].start();
+      }
+      for (Thread thread : threads) {
+        thread.join(60_000);
+        Assert.assertFalse(thread.isAlive());
+      }
+      if (failure.get() != null) {
+        throw new AssertionError(failure.get());
+      }
+      Assert.assertEquals(0, extraFires.get());
+      Assert.assertTrue("Leaked periodic timer tasks on the event loop",
+        TestUtils.waitUntil(() -> {
+          try {
+            return countScheduledTimerTasks(eventLoop) == 0;
+          } catch (Exception e) {
+            throw new AssertionError(e);
+          }
+        }, 10_000));
+    } finally {
+      vertx.close().await();
+    }
+  }
+
+  private static int countScheduledTimerTasks(EventLoop eventLoop) throws Exception {
+    Field queueField = null;
+    for (Class<?> c = eventLoop.getClass(); c != null && queueField == null; c = c.getSuperclass()) {
+      try {
+        queueField = c.getDeclaredField("scheduledTaskQueue");
+      } catch (NoSuchFieldException e) {
+        // keep walking up
+      }
+    }
+    Assert.assertNotNull(queueField);
+    queueField.setAccessible(true);
+    int count = 0;
+    for (Object scheduledTask : (Queue<?>) queueField.get(eventLoop)) {
+      for (Class<?> c = scheduledTask.getClass(); c != null; c = c.getSuperclass()) {
+        try {
+          Field taskField = c.getDeclaredField("task");
+          taskField.setAccessible(true);
+          Object task = taskField.get(scheduledTask);
+          if (task != null && task.getClass().getName().endsWith("InternalTimerHandler")) {
+            count++;
+          }
+          break;
+        } catch (NoSuchFieldException e) {
+          // keep walking up
+        }
+      }
+    }
+    return count;
   }
 
   @Test
