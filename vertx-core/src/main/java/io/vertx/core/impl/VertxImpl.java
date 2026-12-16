@@ -683,6 +683,11 @@ public class VertxImpl implements VertxInternal, MetricsProvider {
     } else {
       task.future = el.schedule(task, delay, timeUnit);
     }
+    if (!timeouts.containsKey(timerId)) {
+      // Recover from a race with a cancellation: the timer was removed before its future was assigned, the future
+      // might not have been cancelled
+      task.future.cancel(false);
+    }
     return task.id;
   }
 
@@ -1041,7 +1046,10 @@ public class VertxImpl implements VertxInternal, MetricsProvider {
 
     private boolean tryCancel() {
       if (timeouts.remove(id, this)) {
-        future.cancel(false);
+        java.util.concurrent.Future<?> f = future;
+        if (f != null) {
+          f.cancel(false);
+        }
         return true;
       } else {
         return false;
