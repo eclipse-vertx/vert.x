@@ -22,8 +22,11 @@ import org.junit.Assert;
 import org.junit.Test;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -281,6 +284,25 @@ public class TimerTest extends VertxTestBase2 {
     for (long timer : timers) {
       Assert.assertFalse(vertx.cancelTimer(timer));
     }
+  }
+
+  @Test
+  public void testCancelPeriodicFromFirstTick() throws Exception {
+    List<WeakReference<Handler<Long>>> refs = new ArrayList<>();
+    for (int i = 0;i < 20_000;i++) {
+      refs.add(cancelPeriodicFromFirstTick());
+    }
+    // A cancelled timer is not referenced anymore by its event loop
+    Assert.assertTrue(VertxTest.runGC(() -> refs.stream().allMatch(ref -> ref.get() == null)));
+  }
+
+  private WeakReference<Handler<Long>> cancelPeriodicFromFirstTick() throws Exception {
+    CompletableFuture<Boolean> cancelled = new CompletableFuture<>();
+    Handler<Long> handler = id -> cancelled.complete(vertx.cancelTimer(id));
+    // The timer is set from a non Vert.x thread: its first tick can run before the timer creation returns
+    vertx.setPeriodic(0, 3_600_000, handler);
+    Assert.assertTrue(cancelled.get(20, TimeUnit.SECONDS));
+    return new WeakReference<>(handler);
   }
 
   @Test

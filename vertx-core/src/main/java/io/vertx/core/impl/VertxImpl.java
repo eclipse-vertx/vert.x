@@ -683,11 +683,13 @@ public class VertxImpl implements VertxInternal, MetricsProvider {
     } else {
       task.future = el.schedule(task, delay, timeUnit);
     }
-    // Recover from a race with the context timer cleanup task: it may have missed the timer or removed it before
-    // the future was assigned, in both cases the future is not cancelled
-    if (addCloseHook && context.closeFuture().isClosed()) {
-      timeouts.remove(timerId, task);
+    if (!timeouts.containsKey(timerId)) {
+      // Recover from a race with a cancellation: the timer was removed before its future was assigned, the future
+      // might not have been cancelled
       task.future.cancel(false);
+    } else if (addCloseHook && context.closeFuture().isClosed()) {
+      // Recover from a race with the context timer cleanup task: it missed the timer
+      task.cancel();
     }
     return task.id;
   }
