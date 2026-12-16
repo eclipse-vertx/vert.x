@@ -17,6 +17,7 @@ import io.vertx.core.internal.CloseSequence;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
@@ -110,6 +111,46 @@ public class CloseSequenceTest {
     assertNotNull(ref1.get());
     assertNotNull(ref2.get());
     assertNull(ref3.get());
+  }
+
+  @Test
+  public void testStepsAreExecutedOnce() {
+    AtomicInteger count1 = new AtomicInteger();
+    AtomicInteger count2 = new AtomicInteger();
+    AtomicInteger count3 = new AtomicInteger();
+    seq = new CloseSequence(completion -> {
+      count3.incrementAndGet();
+      ref3.set(completion);
+    }, completion -> {
+      count2.incrementAndGet();
+      ref2.set(completion);
+    }, completion -> {
+      count1.incrementAndGet();
+      ref1.set(completion);
+    });
+    Future<Void> fut1 = seq.close();
+    // Repeat while the first step is in progress
+    Future<Void> fut2 = seq.close();
+    assertEquals(1, count1.get());
+    ref1.get().succeed();
+    // Repeat a step already executed and the step in progress
+    seq.progressTo(2);
+    seq.progressTo(1);
+    Future<Void> fut3 = seq.close();
+    assertEquals(1, count1.get());
+    assertEquals(1, count2.get());
+    ref2.get().succeed();
+    assertEquals(1, count3.get());
+    assertFalse(fut1.isComplete());
+    ref3.get().succeed();
+    assertTrue(fut1.succeeded());
+    assertTrue(fut2.succeeded());
+    assertTrue(fut3.succeeded());
+    // Repeat after completion
+    assertTrue(seq.close().succeeded());
+    assertEquals(1, count1.get());
+    assertEquals(1, count2.get());
+    assertEquals(1, count3.get());
   }
 
   @Test
