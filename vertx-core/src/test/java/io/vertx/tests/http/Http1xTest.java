@@ -32,6 +32,7 @@ import io.vertx.core.http.impl.tcp.Http1xOrH2CHandler;
 import io.vertx.core.http.impl.http1.Http1ServerConnection;
 import io.vertx.core.http.impl.http2.codec.Http1xUpgradeToH2CHandler;
 import io.vertx.core.impl.SysProps;
+import io.vertx.core.impl.Utils;
 import io.vertx.core.internal.ContextInternal;
 import io.vertx.core.internal.VertxInternal;
 import io.vertx.core.internal.http.HttpServerInternal;
@@ -5441,6 +5442,73 @@ public class Http1xTest extends HttpTest {
   @Test
   public void testServerResponseChunkedSend() throws Exception {
     testServerResponseSend(true);
+  }
+
+  @Test
+  public void testClientCloseAfterRequestResetWithPendingWrite(Checkpoint checkpoint) throws Exception {
+    testClientShutdownWithPendingWrite(checkpoint, HttpClientRequest::reset, Duration.ZERO);
+  }
+
+  @Test
+  public void testClientShutdownAfterRequestResetWithPendingWrite(Checkpoint checkpoint) throws Exception {
+    // A peer that does not read does not keep writes pending on Windows: the connection closes before the timeout
+    Assume.assumeFalse(Utils.isWindows());
+    testClientShutdownWithPendingWrite(checkpoint, HttpClientRequest::reset, Duration.ofSeconds(2));
+  }
+
+  @Test
+  public void testClientCloseAfterConnectionCloseWithPendingWrite(Checkpoint checkpoint) throws Exception {
+    testClientShutdownWithPendingWrite(checkpoint, request -> request.connection().close(), Duration.ZERO);
+  }
+
+  private void testClientShutdownWithPendingWrite(Checkpoint checkpoint, Consumer<HttpClientRequest> close, Duration timeout) throws Exception {
+    HttpClientRequest request = requestWithPendingWrite(client);
+    request.connection().closeHandler(v -> checkpoint.succeed());
+    Future<Void> res = request.write("lost buffer");
+    close.accept(request);
+    long now = System.currentTimeMillis();
+    client.shutdown(timeout).await(10, TimeUnit.SECONDS);
+    assertTrue(System.currentTimeMillis() - now >= timeout.toMillis());
+    assertThat(res).isFailure().await();
+  }
+
+  @Test
+  public void testUndeployAfterRequestResetWithPendingWrite() throws Exception {
+    testVerticleClientAfterRequestResetWithPendingWrite((vertx, id) -> vertx.undeploy(id));
+  }
+
+  @Test
+  public void testVertxCloseAfterRequestResetWithPendingWrite() throws Exception {
+    testVerticleClientAfterRequestResetWithPendingWrite((vertx, id) -> vertx.close());
+  }
+
+  private void testVerticleClientAfterRequestResetWithPendingWrite(BiFunction<Vertx, String, Future<Void>> close) throws Exception {
+    Vertx vertx = Vertx.vertx();
+    AtomicReference<HttpClient> client = new AtomicReference<>();
+    String id = vertx.deployVerticle(new VerticleBase() {
+      @Override
+      public Future<?> start() throws Exception {
+        client.set(httpClientBuilder(vertx).build());
+        return super.start();
+      }
+    }).await();
+    HttpClientRequest request = requestWithPendingWrite(client.get());
+    request.reset();
+    close.apply(vertx, id).await(10, TimeUnit.SECONDS);
+    vertx.close().await(10, TimeUnit.SECONDS);
+  }
+
+  private HttpClientRequest requestWithPendingWrite(HttpClient client) throws Exception {
+    // The server never reads: writes remain queued
+    server.requestHandler(HttpServerRequest::pause);
+    startServer(testAddress);
+    HttpClientRequest request = client.request(new RequestOptions(requestOptions).setMethod(PUT)).await();
+    request.setChunked(true);
+    while (!request.writeQueueFull()) {
+      request.write(TestUtils.randomBuffer(16384));
+      Thread.sleep(10);
+    }
+    return request;
   }
 
   @Test
