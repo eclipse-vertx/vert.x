@@ -67,6 +67,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.cert.Certificate;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -4495,6 +4496,65 @@ public class NetTest {
     client.shutdown(2, TimeUnit.SECONDS).await();
     checkpoint.awaitSuccess();
     assertTrue(checker.test(now));
+  }
+
+  @Test
+  public void testClientCloseAfterSocketCloseWithPendingWrite(Checkpoint checkpoint) throws Exception {
+    testShutdownAfterSocketCloseWithPendingWrite(checkpoint, clientSocketOfIdlePeer(), client::shutdown, Duration.ZERO);
+  }
+
+  @Test
+  public void testClientShutdownAfterSocketCloseWithPendingWrite(Checkpoint checkpoint) throws Exception {
+    // A peer that does not read does not keep writes pending on Windows: the connection closes before the timeout
+    Assume.assumeFalse(Utils.isWindows());
+    testShutdownAfterSocketCloseWithPendingWrite(checkpoint, clientSocketOfIdlePeer(), client::shutdown, Duration.ofSeconds(2));
+  }
+
+  @Test
+  public void testClientCloseAfterSocketShutdownWithPendingWrite(Checkpoint checkpoint) throws Exception {
+    NetSocket so = clientSocketOfIdlePeer();
+    // The shutdown handler controls the socket close and never closes it
+    so.shutdownHandler(v -> {
+    });
+    testShutdownAfterSocketCloseWithPendingWrite(checkpoint, so, client::shutdown, Duration.ZERO);
+  }
+
+  @Test
+  public void testServerCloseAfterSocketCloseWithPendingWrite(Checkpoint checkpoint) throws Exception {
+    testShutdownAfterSocketCloseWithPendingWrite(checkpoint, serverSocketOfIdlePeer(), server::shutdown, Duration.ZERO);
+  }
+
+  @Test
+  public void testServerShutdownAfterSocketCloseWithPendingWrite(Checkpoint checkpoint) throws Exception {
+    // A peer that does not read does not keep writes pending on Windows: the connection closes before the timeout
+    Assume.assumeFalse(Utils.isWindows());
+    testShutdownAfterSocketCloseWithPendingWrite(checkpoint, serverSocketOfIdlePeer(), server::shutdown, Duration.ofSeconds(2));
+  }
+
+  private NetSocket clientSocketOfIdlePeer() throws Exception {
+    server.connectHandler(NetSocket::pause);
+    startServer();
+    return client.connect(testAddress).await();
+  }
+
+  private NetSocket serverSocketOfIdlePeer() throws Exception {
+    Promise<NetSocket> serverSocket = Promise.promise();
+    server.connectHandler(serverSocket::complete);
+    startServer();
+    client.connect(testAddress).await().pause();
+    return serverSocket.future().await();
+  }
+
+  private void testShutdownAfterSocketCloseWithPendingWrite(Checkpoint checkpoint, NetSocket so, Function<Duration, Future<Void>> shutdown, Duration timeout) throws Exception {
+    so.closeHandler(v -> checkpoint.succeed());
+    // The peer never reads: writes remain queued
+    writeUntilFull(so);
+    Future<Void> res = so.write(Buffer.buffer("lost buffer"));
+    so.close();
+    long now = System.currentTimeMillis();
+    shutdown.apply(timeout).await(10, TimeUnit.SECONDS);
+    assertTrue(System.currentTimeMillis() - now >= timeout.toMillis());
+    assertThat(res).isFailure().await();
   }
 
   @Test

@@ -54,8 +54,19 @@ public class ConnectionGroup extends DefaultChannelGroup {
     return closeSequence.started();
   }
 
+  /**
+   * Shutdown the group, the first call determines the timeout of the shutdown: subsequent calls do not change
+   * the shutdown in progress and return the same future.
+   *
+   * @param timeout the shutdown timeout
+   * @return the future completed when the group is closed
+   */
   public final Future<Void> shutdown(Duration timeout) {
-    shutdown = new ShutdownEvent(timeout);
+    synchronized (this) {
+      if (shutdown == null) {
+        shutdown = new ShutdownEvent(timeout);
+      }
+    }
     return closeSequence.close();
   }
 
@@ -64,9 +75,13 @@ public class ConnectionGroup extends DefaultChannelGroup {
   }
 
   private void shutdown(Completable<Void> completion) {
+    ShutdownEvent event;
+    synchronized (this) {
+      event = shutdown;
+    }
     graceFuture = newCloseFuture();
-    handleShutdown(shutdown.timeout(), (result, failure) -> {
-      broadcastShutdownEvent();
+    handleShutdown(event.timeout(), (result, failure) -> {
+      broadcastShutdownEvent(event);
       completion.succeed();
     });
   }
@@ -75,15 +90,19 @@ public class ConnectionGroup extends DefaultChannelGroup {
     completion.succeed();
   }
 
-  private void broadcastShutdownEvent() {
+  private void broadcastShutdownEvent(ShutdownEvent shutdown) {
     for (Channel ch : this) {
       ch.pipeline().fireUserEventTriggered(shutdown);
     }
   }
 
   private void grace(Completable<Void> completion) {
-    if (!shutdown.timeout().isZero()) {
-      ScheduledFuture<?> timeout = executor.schedule(() -> handleGrace(completion), shutdown.timeout().toMillis(), TimeUnit.MILLISECONDS);
+    Duration shutdownTimeout;
+    synchronized (this) {
+      shutdownTimeout = shutdown.timeout();
+    }
+    if (!shutdownTimeout.isZero()) {
+      ScheduledFuture<?> timeout = executor.schedule(() -> handleGrace(completion), shutdownTimeout.toMillis(), TimeUnit.MILLISECONDS);
       graceFuture.addListener(future -> {
         if (timeout.cancel(true)) {
           handleGrace(completion);

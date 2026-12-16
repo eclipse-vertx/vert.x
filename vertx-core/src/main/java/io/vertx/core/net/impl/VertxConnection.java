@@ -96,7 +96,9 @@ public class VertxConnection extends ConnectionBase {
    * Called by a Netty handler to relay user {@code event}, the default implementation handles
    * {@link ShutdownEvent} and {@link ReferenceCounted}.
    * <ul>
-   *   <li>{@code ShutdownEvent} trigger a channel shutdown</li>
+   *   <li>{@code ShutdownEvent} trigger a channel shutdown, when the connection is already shutting down, the
+   *   timeout of the shutdown in progress is shortened to the event timeout. The channel close that follows the
+   *   event is performed forcibly. Subsequent events are ignored</li>
    *   <li>{@code ReferencedCounter} is released</li>
    * </ul>
    * Subclasses can override it to handle user events.
@@ -106,14 +108,26 @@ public class VertxConnection extends ConnectionBase {
    */
   protected void handleEvent(Object event) {
     if (event instanceof ShutdownEvent) {
-      ShutdownEvent shutdownEvent = (ShutdownEvent)event;
-      if (shutdown == null) {
-        ChannelPromise promise = chctx.newPromise();
-        shutdown = promise;
+      if (!closeForcibly) {
         closeForcibly = true;
-        handleShutdown(shutdownEvent.timeout(), promise);
-      } else {
-        log.debug("Client shutdown after connection shutdown, ignoring ShutdownEvent");
+        Duration timeout = ((ShutdownEvent)event).timeout();
+        if (shutdown == null) {
+          ChannelPromise promise = chctx.newPromise();
+          shutdown = promise;
+          handleShutdown(timeout, promise);
+        } else {
+          ScheduledFuture<?> t = shutdownTimeout;
+          if (t != null && t.getDelay(TimeUnit.MILLISECONDS) > timeout.toMillis() && t.cancel(false)) {
+            ChannelPromise promise = shutdown;
+            if (timeout.isZero()) {
+              channel.close(promise);
+            } else {
+              shutdownTimeout = chctx.executor().schedule(() -> {
+                channel.close(promise);
+              }, timeout.toMillis(), TimeUnit.MILLISECONDS);
+            }
+          }
+        }
       }
     } else {
       // Will release the event if needed
@@ -234,6 +248,8 @@ public class VertxConnection extends ConnectionBase {
       if (!draining) {
         writeClose(promise);
       }
+    } else if (closeForcibly) {
+      chctx.close(promise);
     } else {
       completeWhenChannelIsClosed(promise);
     }
