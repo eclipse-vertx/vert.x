@@ -734,6 +734,109 @@ public class VertxConnectionTest extends VertxTestBase {
   }
 
   @Test
+  public void testCloseForciblyAfterCloseWhenNotWritable() {
+    AtomicBoolean channelClosed = new AtomicBoolean();
+    AtomicBoolean opClosed = new AtomicBoolean();
+    EmbeddedChannel channel = channel((ctx, chctx) -> new VertxConnection(ctx, chctx) {
+      @Override
+      protected void handleEvent(Object event) {
+        if ("test".equals(event)) {
+          while (channel.isWritable()) {
+            chctx.write(Unpooled.copiedBuffer(TestUtils.randomAlphaString(1024), StandardCharsets.UTF_8));
+          }
+          close().onComplete(ar -> opClosed.set(true));
+        } else {
+          super.handleEvent(event);
+        }
+      }
+      @Override
+      protected void handleClosed() {
+        channelClosed.set(true);
+        super.handleClosed();
+      }
+    });
+    neverFlush(channel);
+    channel.pipeline().fireUserEventTriggered("test");
+    channel.pipeline().fireUserEventTriggered(new ShutdownEvent(Duration.ZERO));
+    // The broadcaster of the event controls the channel close
+    assertFalse(channelClosed.get());
+    assertFalse(opClosed.get());
+    assertTrue(channel.close().isSuccess());
+    assertTrue(channelClosed.get());
+    assertTrue(opClosed.get());
+  }
+
+  @Test
+  public void testShutdownEventShortensShutdownTimeout() {
+    testShutdownEventAfterShutdown(Duration.ofSeconds(30), Duration.ofMillis(100), Duration.ofMillis(100));
+  }
+
+  @Test
+  public void testShutdownEventDoesNotExtendShutdownTimeout() {
+    testShutdownEventAfterShutdown(Duration.ofMillis(100), Duration.ofMillis(100), Duration.ofSeconds(30));
+  }
+
+  @Test
+  public void testShutdownEventWithoutTimeoutAfterShutdown() {
+    testShutdownEventAfterShutdown(Duration.ofSeconds(30), Duration.ZERO, Duration.ZERO);
+  }
+
+  @Test
+  public void testShutdownEventIsHandledOnce() {
+    testShutdownEventAfterShutdown(Duration.ofSeconds(30), Duration.ofMillis(100), Duration.ofMillis(100), Duration.ZERO);
+  }
+
+  private void testShutdownEventAfterShutdown(Duration shutdownTimeout, Duration expected, Duration... eventTimeouts) {
+    AtomicBoolean channelClosed = new AtomicBoolean();
+    AtomicBoolean opClosed = new AtomicBoolean();
+    EmbeddedChannel channel = channel((ctx, chctx) -> new VertxConnection(ctx, chctx) {
+      @Override
+      protected void handleEvent(Object event) {
+        if ("test".equals(event)) {
+          while (channel.isWritable()) {
+            chctx.write(Unpooled.copiedBuffer(TestUtils.randomAlphaString(1024), StandardCharsets.UTF_8));
+          }
+          shutdown(shutdownTimeout).onComplete(ar -> opClosed.set(true));
+        } else {
+          super.handleEvent(event);
+        }
+      }
+      @Override
+      protected void handleShutdown(Duration timeout, ChannelPromise promise) {
+        // The channel remains open
+      }
+      @Override
+      protected void handleClosed() {
+        channelClosed.set(true);
+        super.handleClosed();
+      }
+    });
+    neverFlush(channel);
+    channel.pipeline().fireUserEventTriggered("test");
+    for (Duration eventTimeout : eventTimeouts) {
+      channel.pipeline().fireUserEventTriggered(new ShutdownEvent(eventTimeout));
+    }
+    if (!expected.isZero()) {
+      channel.advanceTimeBy(expected.toMillis() - 1, TimeUnit.MILLISECONDS);
+      channel.runScheduledPendingTasks();
+      assertFalse(channelClosed.get());
+      assertFalse(opClosed.get());
+      channel.advanceTimeBy(1, TimeUnit.MILLISECONDS);
+      channel.runScheduledPendingTasks();
+    }
+    assertTrue(channelClosed.get());
+    assertTrue(opClosed.get());
+  }
+
+  private void neverFlush(EmbeddedChannel channel) {
+    channel.pipeline().addFirst(new ChannelOutboundHandlerAdapter() {
+      @Override
+      public void flush(ChannelHandlerContext ctx) {
+      }
+    });
+  }
+
+  @Test
   public void testCloseForciblyWhenNotWritable() {
     AtomicBoolean channelClosed = new AtomicBoolean();
     AtomicBoolean written = new AtomicBoolean();
