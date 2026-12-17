@@ -463,12 +463,18 @@ public class Http2ServerResponse implements HttpServerResponse, HttpResponse {
         throw new IllegalStateException("Response has already been written");
       }
       ended = end;
+      boolean contentAlwaysEmpty = isContentAlwaysEmpty();
       boolean hasBody = false;
-      if (chunk != null) {
+      if (chunk != null && !contentAlwaysEmpty) {
         hasBody = true;
       } else {
+        if (chunk != null) {
+          // A HEAD, 1xx, 204, 205 or 304 response has no content, like over HTTP/1.x
+          chunk.release();
+        }
         chunk = Unpooled.EMPTY_BUFFER;
       }
+      Http2Headers trailers = contentAlwaysEmpty ? null : this.trailers;
       if (end && !headWritten && needsContentLengthHeader()) {
         headers().set(HttpHeaderNames.CONTENT_LENGTH, HttpUtils.positiveLongToString(chunk.readableBytes()));
       }
@@ -495,6 +501,14 @@ public class Http2ServerResponse implements HttpServerResponse, HttpResponse {
         handler.handle(Future.succeededFuture());
       }
     }
+  }
+
+  private boolean isContentAlwaysEmpty() {
+    return stream.method == HttpMethod.HEAD
+      || status == HttpResponseStatus.NO_CONTENT
+      || status == HttpResponseStatus.RESET_CONTENT
+      || status == HttpResponseStatus.NOT_MODIFIED
+      || status.codeClass() == HttpStatusClass.INFORMATIONAL;
   }
 
   private boolean needsContentLengthHeader() {
@@ -525,7 +539,7 @@ public class Http2ServerResponse implements HttpServerResponse, HttpResponse {
 
   private void prepareHeaders() {
     headers.status(status.codeAsText()); // Could be optimized for usual case ?
-    if (contentEncoding != null && headers.get(HttpHeaderNames.CONTENT_ENCODING) == null) {
+    if (contentEncoding != null && headers.get(HttpHeaderNames.CONTENT_ENCODING) == null && !isContentAlwaysEmpty()) {
       headers.set(HttpHeaderNames.CONTENT_ENCODING, contentEncoding);
     }
     // Sanitize
