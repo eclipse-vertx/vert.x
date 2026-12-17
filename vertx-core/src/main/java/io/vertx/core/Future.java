@@ -765,6 +765,7 @@ public interface Future<T> extends AsyncResult<T> {
       try {
         continuation.await();
       } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
         Utils.throwAsUnchecked(e);
         return null;
       }
@@ -805,6 +806,7 @@ public interface Future<T> extends AsyncResult<T> {
           throw new TimeoutException();
         }
       } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
         Utils.throwAsUnchecked(e);
         return null;
       }

@@ -137,12 +137,14 @@ public class ReadStreamIterator<E> implements Iterator<E>, Handler<E> {
         latch.await();
         lock.lock();
       } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
         Utils.throwAsUnchecked(e);
       }
     } else {
       try {
         consumerProgress.await();
       } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
         Utils.throwAsUnchecked(e);
       }
     }
