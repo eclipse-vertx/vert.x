@@ -1632,6 +1632,10 @@ The client can be configured to follow HTTP redirections provided by the `Locati
 When redirecting a `QUERY` request, the request body is buffered in memory and resent to the redirected location.
 By default, the maximum size of this buffer is limited to `4KB` (configured via {@link io.vertx.core.http.ClientRedirectConfig#setMaxBufferedSize(int)}). If the body size exceeds this limit, the redirection is not followed.
 
+By default, the client does not follow a `307` or `308` redirection of a `POST` or `PUT` request, because the redirected request must preserve the method and the body.
+You can enable it with {@link io.vertx.core.http.ClientRedirectConfig#setPreserveBody(boolean)}: the client then buffers the body as for a `QUERY` request and resends it to the redirected location.
+The client follows such a redirection only when it keeps the scheme, the host and the port of the request. Otherwise, the client returns the redirection response.
+
 Here's an example:
 
 [source,$lang]

@@ -137,6 +137,11 @@ public class HttpClientOptionsConverter {
             obj.setMaxRedirectBufferedSize(((Number)member.getValue()).intValue());
           }
           break;
+        case "preserveRedirectBody":
+          if (member.getValue() instanceof Boolean) {
+            obj.setPreserveRedirectBody((Boolean)member.getValue());
+          }
+          break;
         case "sameOriginRedirectBlockedHeaders":
           if (member.getValue() instanceof JsonArray) {
             java.util.LinkedHashSet<java.lang.String> list =  new java.util.LinkedHashSet<>();
@@ -225,6 +230,7 @@ public class HttpClientOptionsConverter {
     json.put("http2ClearTextUpgradeWithPreflightRequest", obj.isHttp2ClearTextUpgradeWithPreflightRequest());
     json.put("maxRedirects", obj.getMaxRedirects());
     json.put("maxRedirectBufferedSize", obj.getMaxRedirectBufferedSize());
+    json.put("preserveRedirectBody", obj.isPreserveRedirectBody());
     if (obj.getSameOriginRedirectBlockedHeaders() != null) {
       JsonArray array = new JsonArray();
       obj.getSameOriginRedirectBlockedHeaders().forEach(item -> array.add(item));

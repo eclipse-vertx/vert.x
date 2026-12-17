@@ -268,6 +268,16 @@ public class Http3Configurator implements HttpConfigurator {
         return this;
       }
       @Override
+      public HttpClientConfigurator setPreserveRedirectBody(boolean preserveRedirectBody) {
+        ClientRedirectConfig redirectConfig = config.getRedirectConfig();
+        if (redirectConfig == null) {
+          redirectConfig = new ClientRedirectConfig();
+          config.setRedirectConfig(redirectConfig);
+        }
+        redirectConfig.setPreserveBody(preserveRedirectBody);
+        return this;
+      }
+      @Override
       public HttpClientBuilder builder(Vertx vertx) {
         return vertx.httpClientBuilder().with(config).with(sslOptions);
       }

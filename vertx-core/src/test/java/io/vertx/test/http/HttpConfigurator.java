@@ -137,6 +137,11 @@ public interface HttpConfigurator {
           return this;
         }
         @Override
+        public HttpClientConfigurator setPreserveRedirectBody(boolean preserveRedirectBody) {
+          options.setPreserveRedirectBody(preserveRedirectBody);
+          return this;
+        }
+        @Override
         public HttpClientBuilder builder(Vertx vertx) {
           return vertx.httpClientBuilder().with(options);
         }

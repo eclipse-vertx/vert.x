@@ -44,6 +44,7 @@ public class DefaultRedirectHandler implements Function<HttpClientResponse, Futu
 
   private final List<String> crossOriginBlockedHeaders;
   private final List<String> sameOriginBlockedHeaders;
+  private final boolean preserveBody;
 
   /**
    * Create a redirect handler configured with stripped headers.
@@ -52,8 +53,20 @@ public class DefaultRedirectHandler implements Function<HttpClientResponse, Futu
    * @param crossOriginBlockedHeaders the cross-origin stripped headers
    */
   public DefaultRedirectHandler(List<String> sameOriginBlockedHeaders, List<String> crossOriginBlockedHeaders) {
+    this(sameOriginBlockedHeaders, crossOriginBlockedHeaders, false);
+  }
+
+  /**
+   * Create a redirect handler configured with stripped headers.
+   *
+   * @param sameOriginBlockedHeaders the same-origin stripped headers
+   * @param crossOriginBlockedHeaders the cross-origin stripped headers
+   * @param preserveBody whether a same-origin {@code 307} or {@code 308} redirection of a {@code POST} or {@code PUT} request is followed
+   */
+  public DefaultRedirectHandler(List<String> sameOriginBlockedHeaders, List<String> crossOriginBlockedHeaders, boolean preserveBody) {
     this.crossOriginBlockedHeaders = new ArrayList<>(crossOriginBlockedHeaders);
     this.sameOriginBlockedHeaders = new ArrayList<>(sameOriginBlockedHeaders);
+    this.preserveBody = preserveBody;
   }
 
   /**
@@ -100,10 +113,14 @@ public class DefaultRedirectHandler implements Function<HttpClientResponse, Futu
       if (location != null && wantRedirect(statusCode)) {
         HttpClientRequest request = response.request();
         HttpMethod m = request.getMethod();
+        boolean redirectsBody = false;
         if (statusCode == 303) {
           m = HttpMethod.GET;
         } else if (m != HttpMethod.GET && m != HttpMethod.HEAD && m != HttpMethod.QUERY) {
-          return null;
+          if (!preserveBody || (m != HttpMethod.POST && m != HttpMethod.PUT) || (statusCode != 307 && statusCode != 308)) {
+            return null;
+          }
+          redirectsBody = true;
         }
         URI redirectUri = HttpUtils.resolveURIReference(request.absoluteURI(), location);
         boolean ssl;
@@ -133,6 +150,9 @@ public class DefaultRedirectHandler implements Function<HttpClientResponse, Futu
         }
         MultiMap headers = request.headers();
         boolean sameOrigin = isSameOrigin(request, ssl, redirectUri.getHost(), port);
+        if (redirectsBody && !sameOrigin) {
+          return null;
+        }
         filterHeaders(sameOrigin, headers);
         RequestOptions options = new RequestOptions();
         options.setMethod(m);

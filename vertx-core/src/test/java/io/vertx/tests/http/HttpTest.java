@@ -4066,6 +4066,180 @@ public abstract class HttpTest extends SimpleHttpTest2 {
   }
 
   @Test
+  public void testFollowRedirectPostWithBodyOn307(Checkpoint checkpoint1, Checkpoint checkpoint2) throws Exception {
+    testFollowRedirectPreservingBody(POST, 307, checkpoint1, checkpoint2);
+  }
+
+  @Test
+  public void testFollowRedirectPutWithBodyOn308(Checkpoint checkpoint1, Checkpoint checkpoint2) throws Exception {
+    testFollowRedirectPreservingBody(PUT, 308, checkpoint1, checkpoint2);
+  }
+
+  private void testFollowRedirectPreservingBody(HttpMethod method, int statusCode, Checkpoint checkpoint1, Checkpoint checkpoint2) throws Exception {
+    Buffer expected = TestUtils.randomBuffer(2048);
+    server.requestHandler(req -> {
+      if ("/".equals(req.path())) {
+        assertEquals(method, req.method());
+        req
+          .body()
+          .peek(body -> assertEquals(expected, body))
+          .compose(body -> req.response().setStatusCode(statusCode).putHeader(HttpHeaders.LOCATION, sameOriginLocation(req, "/whatever")).end())
+          .onComplete(checkpoint1);
+      } else if ("/whatever".equals(req.path())) {
+        assertEquals(method, req.method());
+        req
+          .body()
+          // Answer 400 instead of failing an assertion, so that a wrong body does not hang the client
+          .compose(body -> req.response().setStatusCode(expected.equals(body) ? 200 : 400).end())
+          .onComplete(checkpoint2);
+      } else {
+        req.response().setStatusCode(404).end();
+      }
+    });
+    startServer(testAddress);
+    client = config.forClient().setPreserveRedirectBody(true).create(vertx);
+    RequestOptions opts = new RequestOptions()
+      .setMethod(method)
+      .setHost(config.host())
+      .setPort(config.port());
+    client.request(opts).compose(req -> req
+        .setFollowRedirects(true)
+        .send(expected)
+        .expecting(HttpResponseExpectation.SC_OK))
+      .await();
+  }
+
+  @Test
+  public void testFollowRedirectPostWithMultipleBuffersOn307(Checkpoint checkpoint1, Checkpoint checkpoint2) throws Exception {
+    Buffer chunk1 = TestUtils.randomBuffer(1024);
+    Buffer chunk2 = TestUtils.randomBuffer(1024);
+    Buffer expected = Buffer.buffer().appendBuffer(chunk1).appendBuffer(chunk2);
+    server.requestHandler(req -> {
+      if ("/".equals(req.path())) {
+        req
+          .body()
+          .peek(body -> assertEquals(expected, body))
+          .compose(body -> req.response().setStatusCode(307).putHeader(HttpHeaders.LOCATION, sameOriginLocation(req, "/whatever")).end())
+          .onComplete(checkpoint1);
+      } else if ("/whatever".equals(req.path())) {
+        assertEquals(HttpMethod.POST, req.method());
+        req
+          .body()
+          // Answer 400 instead of failing an assertion, so that a wrong body does not hang the client
+          .compose(body -> req.response().setStatusCode(expected.equals(body) ? 200 : 400).end())
+          .onComplete(checkpoint2);
+      } else {
+        req.response().setStatusCode(404).end();
+      }
+    });
+    startServer(testAddress);
+    client = config.forClient().setPreserveRedirectBody(true).create(vertx);
+    RequestOptions opts = new RequestOptions()
+      .setMethod(POST)
+      .setHost(config.host())
+      .setPort(config.port());
+    client.request(opts).compose(req -> req
+        .setFollowRedirects(true)
+        .setChunked(true)
+        .write(chunk1)
+        .compose(v -> req.end(chunk2))
+        .compose(v -> req.response())
+        .expecting(HttpResponseExpectation.SC_OK))
+      .await();
+  }
+
+  @Test
+  public void testFollowRedirectPostWithBodyTwice(Checkpoint checkpoint1, Checkpoint checkpoint2, Checkpoint checkpoint3) throws Exception {
+    Buffer expected = TestUtils.randomBuffer(1024);
+    server.requestHandler(req -> {
+      if ("/".equals(req.path()) || "/first".equals(req.path())) {
+        String next = "/".equals(req.path()) ? "/first" : "/second";
+        req
+          .body()
+          .peek(body -> assertEquals(expected, body))
+          .compose(body -> req.response().setStatusCode(307).putHeader(HttpHeaders.LOCATION, sameOriginLocation(req, next)).end())
+          .onComplete("/".equals(req.path()) ? checkpoint1 : checkpoint2);
+      } else if ("/second".equals(req.path())) {
+        assertEquals(HttpMethod.POST, req.method());
+        req
+          .body()
+          // Answer 400 instead of failing an assertion, so that a wrong body does not hang the client
+          .compose(body -> req.response().setStatusCode(expected.equals(body) ? 200 : 400).end())
+          .onComplete(checkpoint3);
+      } else {
+        req.response().setStatusCode(404).end();
+      }
+    });
+    startServer(testAddress);
+    client = config.forClient().setPreserveRedirectBody(true).create(vertx);
+    RequestOptions opts = new RequestOptions()
+      .setMethod(POST)
+      .setHost(config.host())
+      .setPort(config.port());
+    client.request(opts).compose(req -> req
+        .setFollowRedirects(true)
+        .send(expected)
+        .expecting(HttpResponseExpectation.SC_OK))
+      .await();
+  }
+
+  @Test
+  public void testFollowRedirectPostWithBodyOn307NotPreserved(Checkpoint checkpoint) throws Exception {
+    testFollowRedirectPostWithBodyNotFollowed(checkpoint, false, 2048, "/whatever");
+  }
+
+  @Test
+  public void testFollowRedirectPostWithBodyOn307CrossOrigin(Checkpoint checkpoint) throws Exception {
+    testFollowRedirectPostWithBodyNotFollowed(checkpoint, true, 2048, null);
+  }
+
+  @Test
+  public void testFollowRedirectPostWithBodyOn307ExceedingLimit(Checkpoint checkpoint) throws Exception {
+    testFollowRedirectPostWithBodyNotFollowed(checkpoint, true, 4 * 1024 + 1, "/whatever");
+  }
+
+  /**
+   * The client returns the {@code 307} response; a {@code null} path redirects to another origin.
+   */
+  private void testFollowRedirectPostWithBodyNotFollowed(Checkpoint checkpoint, boolean preserveBody, int bodySize, String path) throws Exception {
+    Buffer expected = TestUtils.randomBuffer(bodySize);
+    server.requestHandler(req -> {
+      if ("/".equals(req.path())) {
+        String location;
+        if (path != null) {
+          location = sameOriginLocation(req, path);
+        } else {
+          String scheme = req.connection().isSsl() ? "https" : "http";
+          location = scheme + "://" + config.host() + ":" + (config.port() + 1) + "/whatever";
+        }
+        req
+          .body()
+          .peek(body -> assertEquals(expected, body))
+          .compose(body -> req.response().setStatusCode(307).putHeader(HttpHeaders.LOCATION, location).end())
+          .onComplete(checkpoint);
+      } else {
+        fail("Should not redirect");
+      }
+    });
+    startServer(testAddress);
+    client = config.forClient().setPreserveRedirectBody(preserveBody).create(vertx);
+    RequestOptions opts = new RequestOptions()
+      .setMethod(POST)
+      .setHost(config.host())
+      .setPort(config.port());
+    client.request(opts).compose(req -> req
+        .setFollowRedirects(true)
+        .send(expected)
+        .expecting(HttpResponseExpectation.status(307)))
+      .await();
+  }
+
+  private String sameOriginLocation(HttpServerRequest req, String path) {
+    String scheme = req.connection().isSsl() ? "https" : "http";
+    return scheme + "://" + config.host() + ":" + config.port() + path;
+  }
+
+  @Test
   public void testFollowRedirectWithBody() throws Exception {
     testFollowRedirectWithBody(Function.identity());
   }
