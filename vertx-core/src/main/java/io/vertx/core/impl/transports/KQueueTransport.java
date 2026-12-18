@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011-2019 Contributors to the Eclipse Foundation
+ * Copyright (c) 2011-2026 Contributors to the Eclipse Foundation
  *
  * This program and the accompanying materials are made available under the
  * terms of the Eclipse Public License 2.0 which is available at
@@ -29,7 +29,37 @@ import java.net.SocketAddress;
  */
 public class KQueueTransport implements Transport {
 
+  private final int maxEvents;
+
+  /**
+   * Create a kqueue transport with Netty's default I/O handler configuration.
+   */
   public KQueueTransport() {
+    this(0);
+  }
+
+  /**
+   * Create a kqueue transport with a custom maximum number of events.
+   * <p>
+   * This is a low level setting, meant to be used along with {@link io.vertx.core.internal.VertxBootstrap#transport}.
+   * A non-zero value is a fixed size: the event list also receives the errors of the pending change list, a value that
+   * is too small can prevent {@code kevent} from reporting them and should be avoided.
+   *
+   * @param maxEvents the maximum number of events returned by a single {@code kevent} call, {@code 0} (the default)
+   *                  lets Netty size the event array and grow it when needed
+   */
+  public KQueueTransport(int maxEvents) {
+    if (maxEvents < 0) {
+      throw new IllegalArgumentException("Invalid maxEvents " + maxEvents);
+    }
+    this.maxEvents = maxEvents;
+  }
+
+  /**
+   * @return the maximum number of events returned by a single {@code kevent} call, {@code 0} when Netty sizes it
+   */
+  public int maxEvents() {
+    return maxEvents;
   }
 
   @Override
@@ -66,7 +96,7 @@ public class KQueueTransport implements Transport {
 
   @Override
   public IoHandlerFactory ioHandlerFactory() {
-    return KQueueIoHandler.newFactory();
+    return KQueueIoHandler.newFactory(maxEvents, DefaultSelectStrategyFactory.INSTANCE);
   }
 
   @Override

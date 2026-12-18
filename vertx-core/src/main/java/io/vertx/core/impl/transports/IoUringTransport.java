@@ -26,6 +26,7 @@ import io.vertx.core.net.impl.SocketAddressImpl;
 import io.vertx.core.spi.transport.Transport;
 
 import java.net.SocketAddress;
+import java.util.Objects;
 
 import static io.vertx.core.impl.transports.NioTransport.configChildOption;
 import static io.vertx.core.impl.transports.NioTransport.configOption;
@@ -58,7 +59,34 @@ public class IoUringTransport implements Transport {
     pendingFastOpenRequestsThreshold = value;
   }
 
+  private final IoUringIoHandlerConfig config;
+
+  /**
+   * Create an io_uring transport with Netty's default I/O handler configuration.
+   */
   public IoUringTransport() {
+    this.config = null;
+  }
+
+  /**
+   * Create an io_uring transport with a custom I/O handler configuration, e.g. ring size, completion queue size,
+   * buffer rings, etc...
+   * <p>
+   * This is a low level setting, meant to be used along with {@link io.vertx.core.internal.VertxBootstrap#transport}.
+   * The configuration is read (and validated by Netty) each time an event loop group is created by this transport,
+   * changes made afterward have no effect on existing event loops.
+   *
+   * @param config the io_uring I/O handler configuration
+   */
+  public IoUringTransport(IoUringIoHandlerConfig config) {
+    this.config = Objects.requireNonNull(config, "config must not be null");
+  }
+
+  /**
+   * @return the io_uring I/O handler configuration, or {@code null} when Netty defaults are used
+   */
+  public IoUringIoHandlerConfig config() {
+    return config;
   }
 
   @Override
@@ -94,7 +122,7 @@ public class IoUringTransport implements Transport {
 
   @Override
   public IoHandlerFactory ioHandlerFactory() {
-    return IoUringIoHandler.newFactory();
+    return config != null ? IoUringIoHandler.newFactory(config) : IoUringIoHandler.newFactory();
   }
 
   @Override
