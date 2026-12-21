@@ -21,8 +21,6 @@ import io.vertx.core.Promise;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.*;
 import io.vertx.core.http.impl.headers.HeadersAdaptor;
-import io.vertx.core.impl.buffer.VertxByteBufAllocator;
-import io.vertx.core.internal.buffer.BufferInternal;
 import io.vertx.core.internal.http.ContentDecoder;
 import io.vertx.core.internal.http.HttpClientResponseInternal;
 import io.vertx.core.internal.http.FlowController;
@@ -325,7 +323,7 @@ public class HttpClientResponseImpl implements HttpClientResponseInternal, Conte
     Throwable wasEnded;
     synchronized (conn) {
       eventHandler = eventHandler(true);
-      bodyFuture = eventHandler.body();
+      bodyFuture = eventHandler.body(headers);
       wasEnded = ended;
     }
     if (wasEnded == ENDED_SENTINEL) {
@@ -374,10 +372,7 @@ public class HttpClientResponseImpl implements HttpClientResponseInternal, Conte
       handler = eventHandler;
     }
     if (handler != null) {
-      ByteBuf buffer = VertxByteBufAllocator.DEFAULT.heapBuffer(chunk.readableBytes());
-      buffer.writeBytes(chunk, chunk.readerIndex(), chunk.readableBytes());
-      Buffer buff = BufferInternal.buffer(buffer);
-      handler.handleChunk(buff);
+      handler.handleChunk(chunk, chunk.readerIndex(), chunk.readableBytes());
     }
   }
 
