@@ -12,15 +12,21 @@ package io.vertx.tests.http;
 
 import io.netty.handler.codec.haproxy.HAProxyProtocolException;
 import io.vertx.core.Promise;
+import io.vertx.core.Vertx;
+import io.vertx.core.VertxOptions;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClientRequest;
 import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.RequestOptions;
+import io.vertx.core.metrics.MetricsOptions;
 import io.vertx.core.net.NetClient;
 import io.vertx.core.net.SocketAddress;
 import io.vertx.core.net.impl.HAProxyMessageCompletionHandler;
 import io.vertx.test.core.Checkpoint;
+import io.vertx.test.core.ProvidedBy;
+import io.vertx.test.core.VertxProvider;
+import io.vertx.test.fakemetrics.FakeMetricsFactory;
 import io.vertx.test.http.HttpTestBase2;
 import io.vertx.test.proxy.HAProxy;
 import org.junit.Test;
@@ -29,10 +35,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.assertj.core.api.Assertions;
 
 import static io.vertx.test.core.FutureAssert.assertThat;
+import static io.vertx.test.core.VertxTestBase.TRANSPORT;
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
@@ -187,6 +195,59 @@ public abstract class HAProxyTest extends HttpTestBase2 {
     }
   }
 
+  public static class MetricsVertxProvider implements VertxProvider {
+    @Override
+    public Vertx call() {
+      return Vertx.builder()
+        .with(new VertxOptions().setMetricsOptions(new MetricsOptions().setEnabled(true)))
+        .withMetrics(new FakeMetricsFactory())
+        .withTransport(TRANSPORT)
+        .build();
+    }
+  }
+
+  @Test
+  public void testHAProxyProtocolWithMetrics(@ProvidedBy(MetricsVertxProvider.class) Vertx metricsVertx) throws Exception {
+    SocketAddress remote = SocketAddress.inetSocketAddress(56324, "192.168.0.1");
+    SocketAddress local = SocketAddress.inetSocketAddress(443, "192.168.0.11");
+    Buffer header = HAProxy.createVersion2TCP4ProtocolHeader(remote, local);
+
+    HAProxy proxy = new HAProxy(testAddress, header);
+    proxy.start(vertx);
+
+    try {
+      AtomicReference<SocketAddress> remoteAddress = new AtomicReference<>();
+      AtomicReference<SocketAddress> localAddress = new AtomicReference<>();
+      AtomicReference<List<Map.Entry<Buffer, Buffer>>> tlvs = new AtomicReference<>();
+      server = metricsVertx.createHttpServer(createBaseServerOptions()
+          .setUseProxyProtocol(true))
+        .requestHandler(req -> {
+          remoteAddress.set(req.remoteAddress());
+          localAddress.set(req.localAddress());
+          tlvs.set(req.connection().proxyProtocolV2HeaderTLVs());
+          req.response().end();
+        });
+      server.listen(testAddress).await();
+
+      // The header applies to every request of the connection
+      for (int i = 0; i < 2; i++) {
+        client.request(new RequestOptions()
+            .setHost(proxy.getHost())
+            .setPort(proxy.getPort())
+            .setURI(DEFAULT_TEST_URI))
+          .compose(request -> request
+            .send()
+            .compose(HttpClientResponse::end))
+          .await();
+        assertAddresses(remote, remoteAddress.get());
+        assertAddresses(local, localAddress.get());
+        assertUniqueIdTLV(header, tlvs.get());
+      }
+    } finally {
+      server.close().await();
+      proxy.stop();
+    }
+  }
 
   @Test
   public void testHAProxyProtocolVersion2UDP4() throws Exception {
@@ -286,7 +347,7 @@ public abstract class HAProxyTest extends HttpTestBase2 {
     }
   }
 
-  private void assertAddresses(SocketAddress address1, SocketAddress address2) {
+  protected void assertAddresses(SocketAddress address1, SocketAddress address2) {
     if (address1 == null || address2 == null)
       assertEquals(address1, address2);
     else {

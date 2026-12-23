@@ -374,7 +374,7 @@ public abstract class ConnectionBase {
   }
 
   private SocketAddress socketAdressOverride(AttributeKey<SocketAddress> key) {
-    return channel.hasAttr(key) ? channel.attr(key).getAndSet(null) : null;
+    return channel.hasAttr(key) ? channel.attr(key).get() : null;
   }
 
   public SocketAddress remoteAddress() {
@@ -452,7 +452,7 @@ public abstract class ConnectionBase {
   }
 
   public List<Map.Entry<Buffer, Buffer>> proxyProtocolV2HeaderTLVs() {
-    return channel.hasAttr(PROXY_PROTOCOL_V2_HEADER_TLVS) ? channel.attr(PROXY_PROTOCOL_V2_HEADER_TLVS).getAndSet(List.of()) : List.of();
+    return channel.hasAttr(PROXY_PROTOCOL_V2_HEADER_TLVS) ? channel.attr(PROXY_PROTOCOL_V2_HEADER_TLVS).get() : List.of();
   }
 
 }
