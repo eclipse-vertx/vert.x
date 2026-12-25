@@ -319,8 +319,10 @@ class Http2ClientConnection extends Http2ConnectionBase implements HttpClientCon
 
     @Override
     void onEnd(MultiMap trailers) {
-      conn.metricsEnd(this);
-      responseEnded = true;
+      if (response != null) {
+        conn.metricsEnd(this);
+        responseEnded = true;
+      }
       super.onEnd(trailers);
     }
 
