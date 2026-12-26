@@ -82,6 +82,22 @@
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>default-testCompile</id>
+            <configuration>
+              <compilerArgs>
+                <arg>--patch-module=io.vertx.core=${project.basedir}/../vertx-core/target/classes/META-INF/versions/21</arg>
+                <arg>--add-exports=io.vertx.core/io.vertx.core.json.jackson.v3=io.vertx.core.java21.tests</arg>
+                <arg>--add-exports=io.vertx.core/io.vertx.core.impl=io.vertx.core.java21.tests</arg>
+              </compilerArgs>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <executions>
           <execution>
