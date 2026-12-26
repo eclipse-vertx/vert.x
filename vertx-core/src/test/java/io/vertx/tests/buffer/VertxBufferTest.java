@@ -17,7 +17,11 @@ import io.vertx.core.buffer.impl.VertxHeapByteBuf;
 import io.vertx.core.buffer.impl.VertxUnsafeHeapByteBuf;
 import io.vertx.core.impl.buffer.VertxByteBufAllocator;
 import io.vertx.core.internal.buffer.BufferInternal;
+import io.vertx.core.net.impl.VertxHandler;
 import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.Assert.*;
 
@@ -77,15 +81,82 @@ public class VertxBufferTest {
     assertWrap(UnpooledByteBufAllocator.DEFAULT.directBuffer().writeByte('A'));
   }
 
+  @Test
+  public void testSafeBufferWithOtherAllocators() {
+    for (ByteBufAllocator alloc : otherAllocators()) {
+      assertCopyAndRelease(alloc.heapBuffer().writeByte('A'));
+      assertCopyAndRelease(alloc.directBuffer().writeByte('A'));
+    }
+  }
+
+  @Test
+  public void testCopyBuffer() {
+    assertCopy(AdaptiveByteBufAllocator.DEFAULT.heapBuffer().writeByte('A'));
+    assertCopy(AdaptiveByteBufAllocator.DEFAULT.directBuffer().writeByte('A'));
+    assertCopy(PooledByteBufAllocator.DEFAULT.heapBuffer().writeByte('A'));
+    assertCopy(PooledByteBufAllocator.DEFAULT.directBuffer().writeByte('A'));
+    assertCopy(new CompositeByteBuf(UnpooledByteBufAllocator.DEFAULT, false, 10).writeByte('A'));
+    for (ByteBufAllocator alloc : otherAllocators()) {
+      assertCopy(alloc.heapBuffer().writeByte('A'));
+      assertCopy(alloc.directBuffer().writeByte('A'));
+    }
+    assertNoCopy(Unpooled.buffer().writeByte('A'));
+    assertNoCopy(VertxByteBufAllocator.DEFAULT.heapBuffer().writeByte('A'));
+    assertNoCopy(VertxByteBufAllocator.DEFAULT.directBuffer().writeByte('A'));
+    assertNoCopy(UnpooledByteBufAllocator.DEFAULT.heapBuffer().writeByte('A'));
+    assertNoCopy(UnpooledByteBufAllocator.DEFAULT.directBuffer().writeByte('A'));
+  }
+
+  /**
+   * Allocators that are neither {@link UnpooledByteBufAllocator} nor {@link VertxByteBufAllocator}.
+   */
+  private static List<ByteBufAllocator> otherAllocators() {
+    return Arrays.asList(
+      // Subclass of a pooled allocator
+      new PooledByteBufAllocator(true) {},
+      // Allocator unknown to Vert.x, e.g. one provided by a separate Netty module
+      new OtherByteBufAllocator());
+  }
+
+  private static class OtherByteBufAllocator extends AbstractByteBufAllocator {
+    @Override
+    protected ByteBuf newHeapBuffer(int initialCapacity, int maxCapacity) {
+      return new UnpooledHeapByteBuf(this, initialCapacity, maxCapacity);
+    }
+    @Override
+    protected ByteBuf newDirectBuffer(int initialCapacity, int maxCapacity) {
+      return new UnpooledDirectByteBuf(this, initialCapacity, maxCapacity);
+    }
+    @Override
+    public boolean isDirectBufferPooled() {
+      return true;
+    }
+  }
+
   private static void assertCopyAndRelease(ByteBuf bbuf) {
     BufferImpl buffer = (BufferImpl) BufferInternal.safeBuffer(bbuf);
     assertNotSame(bbuf, buffer.unwrap());
     assertEquals(0, bbuf.refCnt());
+    assertEquals('A', buffer.getByte(0));
   }
 
   private static void assertWrap(ByteBuf bbuf) {
     BufferImpl buffer = (BufferImpl) BufferInternal.safeBuffer(bbuf);
     assertSame(bbuf, buffer.unwrap());
+    assertEquals(1, bbuf.refCnt());
+    bbuf.release();
+  }
+
+  private static void assertCopy(ByteBuf bbuf) {
+    ByteBuf copy = VertxHandler.copyBuffer(bbuf);
+    assertNotSame(bbuf, copy);
+    assertEquals(1, bbuf.refCnt());
+    assertEquals('A', copy.getByte(0));
+    bbuf.release();
+  }
+
+  private static void assertNoCopy(ByteBuf bbuf) {
+    assertSame(bbuf, VertxHandler.copyBuffer(bbuf));
     assertEquals(1, bbuf.refCnt());
     bbuf.release();
   }

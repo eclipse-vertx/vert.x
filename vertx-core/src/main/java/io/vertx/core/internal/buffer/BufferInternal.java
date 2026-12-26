@@ -11,7 +11,7 @@ import java.util.Objects;
 public interface BufferInternal extends Buffer {
 
   /**
-   * Create a new Vert.x buffer from a Netty {@code ByteBuf}. Pooled {@code byteBuf} are copied and released,
+   * Create a new Vert.x buffer from a Netty {@code ByteBuf}. It is copied and released unless its allocator is known not to pool,
    * otherwise it is wrapped.
    *
    * @param byteBuf the buffer
