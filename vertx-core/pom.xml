@@ -310,7 +310,7 @@
               <goals>
                 <goal>single</goal>
               </goals>
-              <phase>package</phase>
+              <phase>process-classes</phase>
               <configuration>
                 <formats>
                   <format>jar</format>
