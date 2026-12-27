@@ -112,7 +112,7 @@ public class Http1xUpgradeToH2CHandler extends ChannelDuplexHandler {
               request.headers().remove("host");
               request.headers().forEach(header -> {
                 if (!HttpHeaderValidationUtil.isConnectionHeader(header.getKey(), true)) {
-                  headers.add(header.getKey().toLowerCase(), header.getValue());
+                  headers.add(HttpUtils.toLowerCase(header.getKey()), header.getValue());
                 }
               });
               ctx.fireChannelRead(new DefaultHttp2HeadersFrame(headers, false));
@@ -138,7 +138,7 @@ public class Http1xUpgradeToH2CHandler extends ChannelDuplexHandler {
           ctx.fireChannelRead(new DefaultHttp2DataFrame(buf, end && trailers.isEmpty(), 0));
           if (!trailers.isEmpty()) {
             DefaultHttp2Headers http2Trailers = new DefaultHttp2Headers();
-            trailers.forEach(trailer -> http2Trailers.add(trailer.getKey().toLowerCase(), trailer.getValue()));
+            trailers.forEach(trailer -> http2Trailers.add(HttpUtils.toLowerCase(trailer.getKey()), trailer.getValue()));
             ctx.fireChannelRead(new DefaultHttp2HeadersFrame(http2Trailers, true));
           }
           if (end) {
