@@ -1422,6 +1422,39 @@ public class WebSocketTest extends VertxTestBase2 {
   }
 
   @Test
+  public void testMessageFragmentsAreNotInterleavedWithOtherWriters(Checkpoint checkpoint) throws Exception {
+    int frameSize = 1024;
+    int messages = 500;
+    Buffer large = Buffer.buffer(new byte[frameSize * 32]);
+    server = vertx.createHttpServer(new HttpServerOptions().setMaxWebSocketFrameSize(frameSize))
+      .webSocketHandler(ws -> {
+        new Thread(() -> {
+          for (int i = 0; i < messages; i++) {
+            ws.writeBinaryMessage(large);
+          }
+        }).start();
+        new Thread(() -> {
+          for (int i = 0; i < messages; i++) {
+            ws.writeTextMessage("hello");
+          }
+        }).start();
+      });
+    server.listen(DEFAULT_HTTP_PORT, DEFAULT_HTTP_HOST).await();
+    client = vertx.createWebSocketClient();
+    AtomicInteger received = new AtomicInteger();
+    client.connect(DEFAULT_HTTP_PORT, DEFAULT_HTTP_HOST, "/")
+      .onComplete(TestUtils.onSuccess(ws -> {
+        // The client rejects a message that starts before the previous one has ended (RFC 6455, section 5.4)
+        ws.exceptionHandler(checkpoint::fail);
+        ws.frameHandler(frame -> {
+          if (frame.isFinal() && received.incrementAndGet() == 2 * messages) {
+            checkpoint.succeed();
+          }
+        });
+      }));
+  }
+
+  @Test
   public void testAsyncAccept() {
     AtomicBoolean resolved = new AtomicBoolean();
     server = vertx.createHttpServer(new HttpServerOptions().setPort(DEFAULT_HTTP_PORT))

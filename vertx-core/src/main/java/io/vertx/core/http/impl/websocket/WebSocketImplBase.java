@@ -40,6 +40,8 @@ import io.vertx.core.internal.concurrent.InboundMessageQueue;
 import javax.net.ssl.SSLSession;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import static io.vertx.core.net.impl.VertxHandler.*;
@@ -233,7 +235,7 @@ public abstract class WebSocketImplBase<S extends WebSocketInternal> implements 
 
   @Override
   public WriteResult writeBinaryMessage(Buffer data) {
-    return writePartialMessage(WebSocketFrameType.BINARY, data, 0);
+    return writePartialMessage(WebSocketFrameType.BINARY, data);
   }
 
   @Override
@@ -244,7 +246,7 @@ public abstract class WebSocketImplBase<S extends WebSocketInternal> implements 
       return writeFrame(new WebSocketFrameImpl(WebSocketFrameType.TEXT, utf8Bytes, true));
     }
     // we could save to copy the byte[] if the unsafe heap version of Netty ByteBuf could expose wrapping byte[] directly
-    return writePartialMessage(WebSocketFrameType.TEXT, Buffer.buffer(utf8Bytes), 0);
+    return writePartialMessage(WebSocketFrameType.TEXT, Buffer.buffer(utf8Bytes));
   }
 
   @Override
@@ -271,30 +273,42 @@ public abstract class WebSocketImplBase<S extends WebSocketInternal> implements 
   /**
    * Splits the provided buffer into multiple frames (which do not exceed the maximum web socket frame size)
    * and writes them in order to the socket.
+   * <p>
+   * The frames are a single element of the outbound queue, written together on the event-loop: frames of another
+   * message cannot come between them.
    */
-  private WriteResult writePartialMessage(WebSocketFrameType frameType, Buffer data, int offset) {
-    int end = offset + maxWebSocketFrameSize;
+  private WriteResult writePartialMessage(WebSocketFrameType frameType, Buffer data) {
+    if (isClosed()) {
+      return new FailedWrite(context, new HttpClosedException("WebSocket is closed"));
+    }
+    List<io.netty.handler.codec.http.websocketx.WebSocketFrame> frames = new ArrayList<>();
+    int offset = 0;
     boolean isFinal;
-    if (end >= data.length()) {
-      end  = data.length();
-      isFinal = true;
-    } else {
-      isFinal = false;
-    }
-    Buffer slice = data.slice(offset, end);
-    WebSocketFrame frame;
-    if (offset == 0 || !supportsContinuation) {
-      frame = new WebSocketFrameImpl(frameType, ((BufferInternal)slice).getByteBuf(), isFinal);
-    } else {
-      frame = WebSocketFrame.continuationFrame(slice, isFinal);
-    }
-    int newOffset = offset + maxWebSocketFrameSize;
-    if (isFinal) {
-      return writeFrame(frame);
-    } else {
-      writeFrame(frame);
-      return writePartialMessage(frameType, data, newOffset);
-    }
+    do {
+      int end = Math.min(offset + maxWebSocketFrameSize, data.length());
+      isFinal = end == data.length();
+      Buffer slice = data.slice(offset, end);
+      WebSocketFrame frame;
+      if (offset == 0 || !supportsContinuation) {
+        frame = new WebSocketFrameImpl(frameType, ((BufferInternal)slice).getByteBuf(), isFinal);
+      } else {
+        frame = WebSocketFrame.continuationFrame(slice, isFinal);
+      }
+      frames.add(encodeFrame((WebSocketFrameImpl) frame));
+      offset = end;
+    } while (!isFinal);
+    WritePromise write = new WritePromise(context) {
+      @Override
+      public void write() {
+        int last = frames.size() - 1;
+        for (int i = 0; i < last; i++) {
+          conn.unsafeWrite(frames.get(i), false);
+        }
+        conn.unsafeWrite(frames.get(last), false, this);
+      }
+    };
+    conn.writeToChannel(write);
+    return write;
   }
 
   @Override
