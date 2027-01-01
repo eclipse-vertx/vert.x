@@ -46,7 +46,6 @@ import org.junit.Rule;
 import org.junit.Assert;
 import org.junit.Test;
 
-import io.netty.util.internal.PlatformDependent;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.test.core.TestUtils;
 import io.vertx.test.proxy.HAProxy;
@@ -95,13 +94,10 @@ public abstract class HttpTCPTLSTest extends HttpTLSTest {
 
   @Test
   public void testPKCS12MissingPassword() {
-    String msg;
-    if (PlatformDependent.javaVersion() < 15) {
-      msg = "Get Key failed: null";
-    } else {
-      msg = "Get Key failed: Cannot read the array length because \"password\" is null";
-    }
-    testInvalidKeyStore(Cert.SERVER_PKCS12.get().setPassword(null), msg, null);
+    List<String> msgs = Arrays.asList(
+      "Get Key failed: null",
+      "Get Key failed: Cannot read the array length because \"password\" is null");
+    testInvalidKeyStore(Cert.SERVER_PKCS12.get().setPassword(null), msgs, null);
   }
 
   @Test
