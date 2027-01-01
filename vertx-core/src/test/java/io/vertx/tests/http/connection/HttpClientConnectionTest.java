@@ -130,13 +130,14 @@ public abstract class HttpClientConnectionTest extends HttpTestBase {
     startServer(testAddress);
     HttpConnectOptions connect = new HttpConnectOptions().setServer(testAddress).setHost(requestOptions.getHost()).setPort(requestOptions.getPort());
     HttpClientConnection conn = client.connect(connect).await();
-    HttpClientRequest request = conn.request(new RequestOptions(requestOptions).setIdleTimeout(100)).await();
+    long idleTimeout = 500;
+    HttpClientRequest request = conn.request(new RequestOptions(requestOptions).setIdleTimeout(idleTimeout)).await();
     try {
       request.send().await();
       Assert.fail();
     } catch (Exception expected) {
     }
-    Thread.sleep(300);
+    Thread.sleep(idleTimeout + 200);
     try {
       request.reset().await();
     } catch (Exception e) {
