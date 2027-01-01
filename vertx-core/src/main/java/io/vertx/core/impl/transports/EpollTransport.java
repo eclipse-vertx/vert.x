@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011-2019 Contributors to the Eclipse Foundation
+ * Copyright (c) 2011-2026 Contributors to the Eclipse Foundation
  *
  * This program and the accompanying materials are made available under the
  * terms of the Eclipse Public License 2.0 which is available at
@@ -58,7 +58,35 @@ public class EpollTransport implements Transport {
     pendingFastOpenRequestsThreshold = value;
   }
 
+  private final int maxEvents;
+
+  /**
+   * Create an epoll transport with Netty's default I/O handler configuration.
+   */
   public EpollTransport() {
+    this(0);
+  }
+
+  /**
+   * Create an epoll transport with a custom maximum number of events.
+   * <p>
+   * This is a low level setting, meant to be used along with {@link io.vertx.core.internal.VertxBootstrap#transport}.
+   *
+   * @param maxEvents the maximum number of events returned by a single {@code epoll_wait} call, {@code 0} (the default)
+   *                  lets Netty size the event array and grow it when needed
+   */
+  public EpollTransport(int maxEvents) {
+    if (maxEvents < 0) {
+      throw new IllegalArgumentException("Invalid maxEvents " + maxEvents);
+    }
+    this.maxEvents = maxEvents;
+  }
+
+  /**
+   * @return the maximum number of events returned by a single {@code epoll_wait} call, {@code 0} when Netty sizes it
+   */
+  public int maxEvents() {
+    return maxEvents;
   }
 
   @Override
@@ -95,7 +123,7 @@ public class EpollTransport implements Transport {
 
   @Override
   public IoHandlerFactory ioHandlerFactory() {
-    return EpollIoHandler.newFactory();
+    return EpollIoHandler.newFactory(maxEvents, DefaultSelectStrategyFactory.INSTANCE);
   }
 
   @Override

@@ -26,6 +26,7 @@ open module io.vertx.core.tests {
   requires io.netty.common;
   requires io.netty.buffer;
   requires io.netty.transport;
+  requires static io.netty.transport.classes.io_uring;
   requires io.netty.handler;
   requires io.netty.codec;
   requires io.netty.codec.compression;
