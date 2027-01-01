@@ -297,7 +297,7 @@ public abstract class FileResolverTestBase extends VertxTestBase2 {
   }
 
   @Test
-  public void testResolveFileFromDifferentThreads() throws Exception {
+  public void testResolveFileFromDifferentThreads(Checkpoint checkpoint) throws Exception {
     int size = 10 * 1024 * 1024;
     byte[] content = new byte[size];
     new Random().nextBytes(content);
@@ -309,9 +309,8 @@ public abstract class FileResolverTestBase extends VertxTestBase2 {
     Files.write(out.toPath(), content, StandardOpenOption.CREATE_NEW);
 
     int count = 100;
-    CountDownLatch latch = new CountDownLatch(count);
+    CountDownLatch latch = checkpoint.asLatch(count);
     CountDownLatch start = new CountDownLatch(1);
-    List<Exception> errors = new ArrayList<>();
     for (int i = 0; i < count; i++) {
       Runnable runnable = () -> {
         try {
@@ -319,8 +318,8 @@ public abstract class FileResolverTestBase extends VertxTestBase2 {
           File file = resolver.resolve("temp");
           byte[] data = Files.readAllBytes(file.toPath());
           Assert.assertArrayEquals(content, data);
-        } catch (Exception e) {
-          errors.add(e);
+        } catch (Throwable t) {
+          checkpoint.fail(t);
         } finally {
           latch.countDown();
         }
@@ -331,7 +330,6 @@ public abstract class FileResolverTestBase extends VertxTestBase2 {
 
     start.countDown();
     latch.await();
-    Assert.assertTrue(errors.isEmpty());
   }
 
   @Test
