@@ -2359,19 +2359,23 @@ public class NetTest {
     int numServers = 3;
     List<NetServerInternal> servers = new ArrayList<>();
     Set<Integer> accepted = Collections.synchronizedSet(new HashSet<>());
+    AtomicInteger connectionCount = new AtomicInteger();
     for (int i = 0;i < numServers;i++) {
       int idx = i;
       NetServer server = vertx.createNetServer().connectHandler(so -> {
         accepted.add(idx);
+        connectionCount.incrementAndGet();
       });
       startServer(server);
       servers.add((NetServerInternal) server);
     }
     servers.get(1).close().await();
-    for (int i = 0;i < 10;i++) {
+    int numConnections = 10;
+    for (int i = 0;i < numConnections;i++) {
       NetSocket so = client.connect(testAddress).await();
       so.close().await();
     }
+    assertWaitUntil(() -> connectionCount.get() == numConnections);
     assertEquals(Set.of(0, 2), accepted);
   }
 
